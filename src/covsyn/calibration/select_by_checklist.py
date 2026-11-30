@@ -75,11 +75,17 @@ def evaluate_candidate(
     """Generate the candidate's data, measure its age risk ratio and run the checklist.
 
     ``stream`` is 301, the seeds the choice is made on, unless a validation repeats the
-    checklist on seeds no choice saw (290-299, B96).
+    checklist on seeds no choice saw (290-299, B96), or the directed search runs it on its
+    search seeds (250, 251) or chooses on 302 (B97).
     """
     seed_streams.require(
         stream,
-        (seed_streams.SELECTION_STREAM, *seed_streams.CHECKLIST_VALIDATION_STREAMS),
+        (
+            seed_streams.SELECTION_STREAM,
+            *seed_streams.CHECKLIST_VALIDATION_STREAMS,
+            *seed_streams.SEARCH_CHECKLIST_STREAMS,
+            seed_streams.DIRECTED_SELECTION_STREAM,
+        ),
         "candidate checklist",
     )
     workdir.mkdir(parents=True, exist_ok=True)

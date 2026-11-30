@@ -62,7 +62,7 @@ def test_two_blocks_share_a_seed_only_when_they_are_one_block(a, b, block_a, blo
 
 @pytest.mark.parametrize(
     "stream, block, simulations",
-    [(-1, 0, 300), (302, 0, 300), (1, -1, 300), (1, 1000, 300), (1, 0, 0), (1, 0, 10_001),
+    [(-1, 0, 300), (303, 0, 300), (1, -1, 300), (1, 1000, 300), (1, 0, 0), (1, 0, 10_001),
      (1, 0, 1.5), (True, 0, 300)],
 )  # fmt: skip
 def test_a_block_outside_the_plans_limits_is_refused(stream, block, simulations):
@@ -101,6 +101,14 @@ def test_one_check_says_which_streams_a_use_may_take():
 def test_the_first_seeds_of_a_stream():
     """A count of seeds from a stream's start, beyond one block's 10,000 but within its 10^7."""
     assert ss.first_seeds(301, 20_000) == range(301 * 10**7, 301 * 10**7 + 20_000)
-    for stream, count in ((301, 0), (301, 10**7 + 1), (302, 10), (True, 10)):
+    for stream, count in ((301, 0), (301, 10**7 + 1), (303, 10), (True, 10)):
         with pytest.raises(ValueError):
             ss.first_seeds(stream, count)
+
+
+def test_b97_adds_a_selection_stream_after_301():
+    """B97 chooses on 302, after 301 in the stream order; 303 and beyond stay unknown."""
+    assert ss.DIRECTED_SELECTION_STREAM == 302 and ss.LAST_STREAM == 302
+    assert ss.block_start(302, 0, 1000) == 302 * 10**7
+    assert ss.first_seeds(302, 20_000) == range(302 * 10**7, 302 * 10**7 + 20_000)
+    assert ss.SEARCH_CHECKLIST_STREAMS == (250, 251)

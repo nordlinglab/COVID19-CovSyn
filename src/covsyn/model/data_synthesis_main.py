@@ -900,7 +900,9 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
 # Stream 0 re-makes output recorded on the seeds from 0 of before Task 7, as the regression
 # pipeline does.
 SYNTHESIS_STREAMS = (seed_streams.SELECTION_STREAM, seed_streams.REPORTING_STREAM,
-                     seed_streams.EARLIER_STREAM, *seed_streams.CHECKLIST_VALIDATION_STREAMS)
+                     seed_streams.EARLIER_STREAM, *seed_streams.CHECKLIST_VALIDATION_STREAMS,
+                     *seed_streams.SEARCH_CHECKLIST_STREAMS,  # B97: search only
+                     seed_streams.DIRECTED_SELECTION_STREAM)  # B97: its choice
 
 
 def synthesis_seeds(stream: int, monte_carlo_number: int) -> range:
@@ -967,8 +969,10 @@ def main() -> None:
                         help='first-wave modes: seed table replacing the mode\'s own (B79)')
     parser.add_argument('--stream', type=int, default=None,
                         help='seed stream: 301, the candidate is chosen on it (default), 300, '
-                             'the reported one, or 0, the seeds from 0 of before Task 7 '
-                             '(replaces --seed_start); not for the test and profile modes')
+                             'the reported one, 290-299, a checklist validation (B96), '
+                             '250-251 or 302, the directed search (B97), or 0, the seeds '
+                             'from 0 of before Task 7 (replaces --seed_start); not for the '
+                             'test and profile modes')
 
     args = parser.parse_args()
     mode = args.mode

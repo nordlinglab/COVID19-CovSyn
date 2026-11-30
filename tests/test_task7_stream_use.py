@@ -265,7 +265,7 @@ def test_a_checklist_can_be_validated_on_streams_290_to_299():
     for stream in (290, 299):
         assert dsm.synthesis_seeds(stream, 1000) == ss.block_seeds(stream, 0, 1000)
         assert mar.parse_arguments(["run", "--stream", str(stream)]).stream == stream
-    for stream in (200, 289, 302):
+    for stream in (200, 289, 303):
         with pytest.raises((ValueError, SystemExit)):
             dsm.synthesis_seeds(stream, 1000)
         with pytest.raises(SystemExit):
@@ -284,3 +284,30 @@ def test_a_candidate_checklist_runs_on_the_stream_it_is_given(tmp_path, monkeypa
     assert len(streamed) == 3 and all(a[a.index("--stream") + 1] == "298" for a in streamed)
     with pytest.raises(ValueError):
         sel.evaluate_candidate(np.zeros(3), 1.0, tmp_path / "x", {}, stream=200)
+
+
+@pytest.mark.parametrize("stream", [250, 251, 302])
+def test_b97_streams_take_a_synthesis_an_age_rr_and_a_checklist(stream, tmp_path, monkeypatch):
+    """B97: a full checklist on the search streams 250 and 251 and the selection stream 302."""
+    from covsyn.calibration import select_by_checklist as sel
+    from covsyn.validation import measure_age_rr as mar
+
+    assert dsm.synthesis_seeds(stream, 1000) == ss.block_seeds(stream, 0, 1000)
+    assert mar.parse_arguments(["run", "--stream", str(stream)]).stream == stream
+    calls = []
+    monkeypatch.setattr(sel, "_run", lambda args, log, env=None: calls.append(list(args)))
+    with pytest.raises(FileNotFoundError):
+        sel.evaluate_candidate(np.zeros(3), 1.0, tmp_path, {}, stream=stream)
+    streamed = [a for a in calls if "--stream" in a]
+    assert len(streamed) == 3 and all(a[a.index("--stream") + 1] == str(stream) for a in streamed)
+
+
+@pytest.mark.parametrize("stream", [249, 252, 289, 303])
+def test_other_streams_still_take_no_checklist(stream, tmp_path):
+    """Only the streams B96 and B97 name are opened; their neighbours stay closed."""
+    from covsyn.calibration import select_by_checklist as sel
+
+    with pytest.raises((ValueError, SystemExit)):
+        dsm.synthesis_seeds(stream, 1000)
+    with pytest.raises(ValueError):
+        sel.evaluate_candidate(np.zeros(3), 1.0, tmp_path, {}, stream=stream)

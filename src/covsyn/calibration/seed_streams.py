@@ -18,12 +18,16 @@ in covid19-research, Task 7):
 100    the stopping rule's monitoring blocks (Task 9)
 200-299 validation, one stream per use; 290-299 also take a synthesis and an
        age risk ratio, to validate a checklist on seeds no choice saw
-       (directed search, B96)
+       (directed search, B96); 250 and 251 also take them, so that the
+       directed search can see what a move does to the full checklist on its
+       own search seeds (B97)
 300    the reporting checklist and report, on seeds the candidate was not chosen
        on (E97): block 0 of each synthesis mode (spread, first wave, Cheng
        2020) and the age risk ratio's first seeds, all from 300 x 10^7
 301    the synthesis the candidate is chosen on (spread, first wave) and its
        age risk ratio, all from 301 x 10^7
+302    the directed search's choice (B97), on seeds no earlier choice or tuning
+       saw; after 301 so that the streams keep their order
 ====== =========================================================================
 
 The plan lists the run report under 301; the report stays on 300, as E97 decided, and the
@@ -44,6 +48,13 @@ VALIDATION_STREAMS = range(200, 300)
 CHECKLIST_VALIDATION_STREAMS = range(290, 300)
 REPORTING_STREAM = 300
 SELECTION_STREAM = 301
+# B97: the directed search screens on 250 and 251 and may run the full checklist there; a
+# checklist on them is part of the search, never a choice or a validation.
+SEARCH_CHECKLIST_STREAMS = (250, 251)
+# B97: the directed search chooses on 302, which no earlier choice or tuning saw (301 chose
+# Task 10's vectors and B96's).
+DIRECTED_SELECTION_STREAM = 302
+LAST_STREAM = DIRECTED_SELECTION_STREAM
 
 DEFAULT_OPTIMISATION_STREAM = 1
 DEFAULT_VALIDATION_STREAM = 200
@@ -79,15 +90,15 @@ def block_seeds(stream: int, block: int, simulations: int) -> range:
     """The seeds of block ``block`` of ``stream`` at ``simulations`` per block.
 
     Raises:
-        ValueError: The stream is not one of 0 to 301, the block not one of 0 to 999, or
+        ValueError: The stream is not one of 0 to 302, the block not one of 0 to 999, or
             the simulations not 1 to 10,000: beyond those a block could reach the next
             stream.
     """
     stream = _whole(stream, "stream")
     block = _whole(block, "block")
     simulations = _whole(simulations, "simulations")
-    if not EARLIER_STREAM <= stream <= SELECTION_STREAM:
-        raise ValueError(f"stream {stream} is not one of {EARLIER_STREAM} to {SELECTION_STREAM}")
+    if not EARLIER_STREAM <= stream <= LAST_STREAM:
+        raise ValueError(f"stream {stream} is not one of {EARLIER_STREAM} to {LAST_STREAM}")
     if not 0 <= block < MAX_BLOCKS:
         raise ValueError(f"block {block} is not one of 0 to {MAX_BLOCKS - 1}")
     if not 1 <= simulations <= MAX_SIMULATIONS:
@@ -102,9 +113,9 @@ def first_seeds(stream: int, count: int) -> range:
     The age risk ratio measures 20,000 index cases on the stream of its checklist (Task 7).
 
     Raises:
-        ValueError: The stream is not one of 0 to 301, or the count not 1 to 10^7.
+        ValueError: The stream is not one of 0 to 302, or the count not 1 to 10^7.
     """
-    stream = require(stream, range(EARLIER_STREAM, SELECTION_STREAM + 1), "known")
+    stream = require(stream, range(EARLIER_STREAM, LAST_STREAM + 1), "known")
     count = _whole(count, "the count")
     if not 1 <= count <= STREAM_SPAN:
         raise ValueError(f"{count} seeds is not 1 to {STREAM_SPAN}, what a stream holds")
