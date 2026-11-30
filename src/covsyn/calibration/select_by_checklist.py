@@ -65,8 +65,23 @@ def _run(args: list[str], log, env: dict | None = None) -> None:
     )
 
 
-def evaluate_candidate(vector: np.ndarray, cost: float, workdir: Path, env: dict) -> dict:
-    """Generate the candidate's data, measure its age risk ratio and run the checklist."""
+def evaluate_candidate(
+    vector: np.ndarray,
+    cost: float,
+    workdir: Path,
+    env: dict,
+    stream: int = seed_streams.SELECTION_STREAM,
+) -> dict:
+    """Generate the candidate's data, measure its age risk ratio and run the checklist.
+
+    ``stream`` is 301, the seeds the choice is made on, unless a validation repeats the
+    checklist on seeds no choice saw (290-299, B96).
+    """
+    seed_streams.require(
+        stream,
+        (seed_streams.SELECTION_STREAM, *seed_streams.CHECKLIST_VALIDATION_STREAMS),
+        "candidate checklist",
+    )
     workdir.mkdir(parents=True, exist_ok=True)
     write_best_file(workdir / "firefly_best.txt", vector[None, :], np.array([cost]))
     with open(workdir / "log.txt", "w") as log:
@@ -87,7 +102,7 @@ def evaluate_candidate(vector: np.ndarray, cost: float, workdir: Path, env: dict
                     "--parameter_path",
                     str(workdir),
                     "--stream",
-                    str(seed_streams.SELECTION_STREAM),
+                    str(stream),
                 ],
                 log,
                 env=env,
@@ -102,7 +117,7 @@ def evaluate_candidate(vector: np.ndarray, cost: float, workdir: Path, env: dict
                 "--out",
                 str(age_rr),
                 "--stream",
-                str(seed_streams.SELECTION_STREAM),
+                str(stream),
             ],
             log,
             env=env,

@@ -270,3 +270,17 @@ def test_a_checklist_can_be_validated_on_streams_290_to_299():
             dsm.synthesis_seeds(stream, 1000)
         with pytest.raises(SystemExit):
             mar.parse_arguments(["run", "--stream", str(stream)])
+
+
+def test_a_candidate_checklist_runs_on_the_stream_it_is_given(tmp_path, monkeypatch):
+    """B96: the validation repeats the checklist on 298 and 299; 301 stays the default."""
+    from covsyn.calibration import select_by_checklist as sel
+
+    calls = []
+    monkeypatch.setattr(sel, "_run", lambda args, log, env=None: calls.append(list(args)))
+    with pytest.raises(FileNotFoundError):
+        sel.evaluate_candidate(np.zeros(3), 1.0, tmp_path, {}, stream=298)
+    streamed = [a for a in calls if "--stream" in a]
+    assert len(streamed) == 3 and all(a[a.index("--stream") + 1] == "298" for a in streamed)
+    with pytest.raises(ValueError):
+        sel.evaluate_candidate(np.zeros(3), 1.0, tmp_path / "x", {}, stream=200)
