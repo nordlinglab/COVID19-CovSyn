@@ -251,3 +251,22 @@ def test_an_earlier_measurement_that_cannot_be_removed_stops_the_stage(tmp_path)
     with pytest.raises(stages.StageFailed, match="age_rr.json.*remove it by hand") as stop:
         stages._age_rr(ctx, ss.SELECTION_STREAM, "age_rr", "measure")
     assert stop.value.resumable and not calls
+
+
+def test_a_checklist_can_be_validated_on_streams_290_to_299():
+    """A candidate chosen on 301 is validated on seeds no choice saw (directed search, B96).
+
+    Only the last ten validation streams take a synthesis and an age risk ratio; 200 to 289
+    stay revalidation's, so stream 200 is still refused below.
+    """
+    from covsyn.validation import measure_age_rr as mar
+
+    assert ss.CHECKLIST_VALIDATION_STREAMS == range(290, 300)
+    for stream in (290, 299):
+        assert dsm.synthesis_seeds(stream, 1000) == ss.block_seeds(stream, 0, 1000)
+        assert mar.parse_arguments(["run", "--stream", str(stream)]).stream == stream
+    for stream in (200, 289, 302):
+        with pytest.raises((ValueError, SystemExit)):
+            dsm.synthesis_seeds(stream, 1000)
+        with pytest.raises(SystemExit):
+            mar.parse_arguments(["run", "--stream", str(stream)])

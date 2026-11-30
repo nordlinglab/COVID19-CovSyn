@@ -16,7 +16,9 @@ in covid19-research, Task 7):
        pipeline does
 1-99   optimisation, one stream per run
 100    the stopping rule's monitoring blocks (Task 9)
-200-299 validation, one stream per use
+200-299 validation, one stream per use; 290-299 also take a synthesis and an
+       age risk ratio, to validate a checklist on seeds no choice saw
+       (directed search, B96)
 300    the reporting checklist and report, on seeds the candidate was not chosen
        on (E97): block 0 of each synthesis mode (spread, first wave, Cheng
        2020) and the age risk ratio's first seeds, all from 300 x 10^7
@@ -38,6 +40,8 @@ EARLIER_STREAM = 0
 OPTIMISATION_STREAMS = range(1, 100)
 MONITORING_STREAM = 100
 VALIDATION_STREAMS = range(200, 300)
+# B96: the checklist of a candidate chosen on 301 is validated on these, never chosen on.
+CHECKLIST_VALIDATION_STREAMS = range(290, 300)
 REPORTING_STREAM = 300
 SELECTION_STREAM = 301
 

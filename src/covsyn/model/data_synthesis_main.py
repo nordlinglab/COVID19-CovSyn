@@ -900,7 +900,7 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
 # Stream 0 re-makes output recorded on the seeds from 0 of before Task 7, as the regression
 # pipeline does.
 SYNTHESIS_STREAMS = (seed_streams.SELECTION_STREAM, seed_streams.REPORTING_STREAM,
-                     seed_streams.EARLIER_STREAM)
+                     seed_streams.EARLIER_STREAM, *seed_streams.CHECKLIST_VALIDATION_STREAMS)
 
 
 def synthesis_seeds(stream: int, monte_carlo_number: int) -> range:

@@ -131,7 +131,8 @@ def wilson(successes, trials, z=1.959963984540054):
 # Task 7: the streams a checklist is scored on (E97), the chosen seeds and the reported ones,
 # and stream 0 for the seeds from 0 earlier runs used.
 AGE_RR_STREAMS = (seed_streams.SELECTION_STREAM, seed_streams.REPORTING_STREAM,
-                  seed_streams.EARLIER_STREAM)  # 0: the seeds from 0 of before, as recorded
+                  seed_streams.EARLIER_STREAM,  # 0: the seeds from 0 of before, as recorded
+                  *seed_streams.CHECKLIST_VALIDATION_STREAMS)  # B96: validation only
 
 
 def parse_arguments(argv=None):
@@ -143,8 +144,8 @@ def parse_arguments(argv=None):
     parser.add_argument('--out', default='validation_reference/age_rr.json')
     parser.add_argument('--stream', type=int, default=seed_streams.SELECTION_STREAM,
                         help='seed stream of the checklist it scores: 301, the chosen seeds '
-                             '(default), 300, the reported ones, or 0, the seeds from 0 of '
-                             'before Task 7')
+                             '(default), 300, the reported ones, 290-299, a validation '
+                             '(B96), or 0, the seeds from 0 of before Task 7')
     args = parser.parse_args(argv)
     try:
         seed_streams.require(args.stream, AGE_RR_STREAMS, 'age risk ratio')
