@@ -616,6 +616,33 @@ class Draw_social_data:
         self.draw_clinic_size()
 
 
+# B98: when the contacts of a seed with a recorded course drop. 'icu' isolates it at ICU
+# admission when that precedes confirmation (as B52 does for every case); 'confirmed' at
+# confirmation, the day protection is known to have started.
+OBSERVED_ISOLATION_RULES = ('icu', 'confirmed')
+OBSERVED_EVENTS = ('onset', 'confirmed', 'icu', 'death', 'recovery')
+
+
+def _checked_observed_course(observed):
+    """Return observed after checking it (B98), or None.
+
+    Raises:
+        ValueError: An unknown isolation rule, no confirmation day, or a recorded onset after
+            confirmation.
+    """
+    if observed is None:
+        return None
+    if observed.get('isolation') not in OBSERVED_ISOLATION_RULES:
+        raise ValueError(f"isolation must be one of {OBSERVED_ISOLATION_RULES}, got "
+                         f"{observed.get('isolation')!r}")
+    if observed.get('confirmed') is None:
+        raise ValueError('an observed course needs its confirmation day')
+    if observed.get('onset') is not None and observed['onset'] > observed['confirmed']:
+        raise ValueError(f"onset day {observed['onset']} is after confirmation day "
+                         f"{observed['confirmed']}")
+    return {key: observed.get(key) for key in (*OBSERVED_EVENTS, 'isolation')}
+
+
 class Draw_course_of_disease_data:
     # Set by draw_course_of_disease(); declared here so apply_icu_isolation() is typed.
     monitor_isolation_period: int
@@ -627,8 +654,12 @@ class Draw_course_of_disease_data:
                  critically_ill_to_recovered_gamma, infection_to_death_gamma, negative_to_confirmed_gamma,
                  natural_immunity_rate, transition_p, age=np.nan, source_confirmed_day=np.nan, age_p=None,
                  tracing_delay=TRACING_DELAY_MEAN,
-                 onset_to_isolation_sample=None):
+                 onset_to_isolation_sample=None, observed_course=None):
         self.infection_day = infection_day
+        # B98: a first-wave seed whose course is recorded in the data (onset, confirmation,
+        # ICU, death, closure, in days from infection, and the 'isolation' rule); None draws
+        # the course as for any other case.
+        self.observed_course = _checked_observed_course(observed_course)
         # B20 / B26: the age of the case (severity depends on it) and the day its infector
         # was confirmed (contact tracing isolates this case shortly afterwards).
         self.age = age
@@ -886,6 +917,67 @@ class Draw_course_of_disease_data:
         self.negative_test_date = self.negative_test_date - shift
         self.isolation_route = 'critical'
 
+    def draw_observed_course(self):
+        """The course of a seed recorded in the data, with the model filling the gaps (B98).
+
+        The recorded onset fixes the incubation period; the latent period is that onset minus
+        a drawn pre-onset window, so the infectiousness profile and the onset share one time
+        axis. A missing onset is drawn as for any case, no later than confirmation. Isolation
+        is the confirmation day, or ICU admission when earlier under the 'icu' rule; the
+        positive test is the confirmation. A recorded ICU, death or closure is kept; a missing
+        closure is drawn after ICU, confirmation and the end of infectiousness.
+
+        Returns:
+            The same tuple as draw_course_of_disease().
+        """
+        obs = self.observed_course
+        self.infectious_period = max(1, self.draw_infectious_period())
+        window = self.draw_pre_onset_window()
+        if obs['onset'] is not None:
+            self.incubation_period = int(obs['onset'])
+            self.pre_onset_window = min(window, self.infectious_period, self.incubation_period)
+            self.latent_period = self.incubation_period - self.pre_onset_window
+        else:
+            self.latent_period = max(0, self.draw_latent_period())
+            self.pre_onset_window = min(window, self.infectious_period)
+            self.incubation_period = min(int(self.latent_period + self.pre_onset_window),
+                                         int(obs['confirmed']))
+            self.latent_period = min(self.latent_period, self.incubation_period)
+            self.pre_onset_window = self.incubation_period - self.latent_period
+        infectious_end = self.latent_period + self.infectious_period
+
+        isolation = obs['confirmed']
+        if obs['isolation'] == 'icu' and obs['icu'] is not None:
+            isolation = min(isolation, obs['icu'])
+        self.monitor_isolation_period = int(max(0, isolation))
+        self.isolation_route = 'observed'
+
+        self.positive_test_date = self.infection_day + obs['confirmed']
+        self.negative_test_date = np.array(
+            [self.draw_date_of_negative_test() + self.positive_test_date])
+        self.negative_test_status = np.array([True])
+
+        def day(key):
+            return np.nan if obs[key] is None else self.infection_day + obs[key]
+
+        self.date_of_critically_ill = day('icu')
+        self.date_of_death = day('death')
+        self.date_of_recovery = day('recovery')
+        if np.isnan(self.date_of_death) and np.isnan(self.date_of_recovery):
+            earliest = max(self.infection_day + infectious_end, self.positive_test_date)
+            if np.isfinite(self.date_of_critically_ill):
+                start = self.date_of_critically_ill
+                self.date_of_recovery = start + self.draw_time_from_critically_ill_to_recovered(
+                    lower_bound=max(0, earliest - start))
+            else:
+                start = self.infection_day + self.incubation_period
+                self.date_of_recovery = start + self.draw_time_from_symptomatic_to_recovered(
+                    lower_bound=max(0, earliest - start))
+        self.natural_immunity_status = self.draw_natural_immunity_status()
+        return (self.monitor_isolation_period, self.latent_period, self.incubation_period,
+                self.infectious_period, self.date_of_critically_ill, self.date_of_recovery,
+                self.date_of_death, self.positive_test_date)
+
     def draw_course_of_disease(self):
         """Draw the whole course of disease for one case.
 
@@ -901,6 +993,8 @@ class Draw_course_of_disease_data:
         * Severity depends on age: the symptom->ICU and ICU->death probabilities are the
           calibrated population averages multiplied by the age risk ratio of the case.
         """
+        if self.observed_course is not None:
+            return self.draw_observed_course()
         self.latent_period = max(0, self.draw_latent_period())
         self.infectious_period = max(1, self.draw_infectious_period())
         infectious_end = self.latent_period + self.infectious_period

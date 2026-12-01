@@ -328,6 +328,37 @@ def write_copied_seeds(scenario: str, n: int, cases: pd.DataFrame,
     return path
 
 
+# B98: the recorded events of a seed, in the order the case data names them.
+OBSERVED_EVENTS = {"onset": "onset_of_symptom", "confirmed": "confirmed_date", "icu": "icu",
+                   "death": "death_date", "recovery": "recovery"}
+
+
+def observed_course(cases: pd.DataFrame, case_id: int, infection_date: str) -> dict:
+    """The recorded course of one case, in whole days from the seed's infection date (B98).
+
+    Args:
+        cases: The 'Individual Data' sheet of the Taiwan case data.
+        case_id: The case number.
+        infection_date: The seed's infection date in its seed table (ISO date).
+
+    Returns:
+        A dict with 'onset', 'confirmed', 'icu', 'death' and 'recovery': the day counted from
+        infection, or None where the data records no date ('x' or empty).
+
+    Raises:
+        KeyError: The case is not in the data.
+    """
+    rows = cases[cases["id"].astype(int) == int(case_id)]
+    if rows.empty:
+        raise KeyError(f"case {case_id} is not in the case data")
+    row, day0 = rows.iloc[0], pd.Timestamp(infection_date)
+    out = {}
+    for name, column in OBSERVED_EVENTS.items():
+        date = pd.to_datetime(row[column], errors="coerce")
+        out[name] = None if pd.isna(date) else int((date.normalize() - day0).days)
+    return out
+
+
 def main() -> None:
     """Write both scenarios' seed tables and print a summary."""
     cases_path = Path(sys.argv[1]) if len(sys.argv) > 1 else CASES

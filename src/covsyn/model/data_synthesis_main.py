@@ -36,6 +36,10 @@ WORK_CALENDAR_STREAM = 75
 # transmission factor (option C) multiplies the infection probabilities of an imported seed
 # living in the community; 1.0 is off, and scripts/calibrate_imported_factor.py calibrates it.
 IMPORTED_ISOLATION_OPTIONS = ('model', 'imported_delay')
+# B98: 'observed' gives the local seeds of unknown source recorded in the case data their own
+# course (onset, confirmation, ICU, death, closure); 'model' draws it as for any case. Copied
+# seeds (B79, negative ids) and imported seeds always keep the model's course.
+SEED_COURSE_OPTIONS = ('model', 'observed')
 # B78 C: q calibrated under A2 with run 19 candidate 60, 400 runs (2026-11-02): with q = 1 the
 # 118 imported community seeds of the 2020-04-12 scenario infect 36.2 people, q = 0.294 gives
 # 12.1 (data 12). Recalibrate when the vector or the isolation changes.
@@ -153,6 +157,38 @@ def load_first_wave_seeds(path):
             })
     return seeds
 
+
+
+_OBSERVED_COURSES = {}  # B98: (seed_path, isolation) -> courses, read once per process
+
+
+def observed_seed_courses(seed_path, isolation):
+    """The recorded course of each local seed of unknown source in a seed table (B98).
+
+    Only seeds with a case number in the data (positive id) get one; copied seeds (B79) stand
+    for missed infections whose course is unknown. Read once per process.
+
+    Args:
+        seed_path: The scenario's seed table.
+        isolation: One of data_synthesize.OBSERVED_ISOLATION_RULES.
+
+    Returns:
+        case_id -> observed course for Draw_course_of_disease_data(observed_course=).
+    """
+    import pandas as pd
+
+    from covsyn.data_processing.build_first_wave_seeds import CASES, observed_course
+
+    key = (seed_path, isolation)
+    if key not in _OBSERVED_COURSES:
+        seeds = pd.read_csv(seed_path)
+        seeds = seeds[(seeds.seed_type == 'local_unknown') & (seeds.case_id > 0)]
+        cases = pd.read_excel(CASES, sheet_name='Individual Data') if len(seeds) else None
+        _OBSERVED_COURSES[key] = {
+            int(r.case_id): {**observed_course(cases, int(r.case_id), r.infection_date),
+                             'isolation': isolation}
+            for r in seeds.itertuples()}
+    return _OBSERVED_COURSES[key]
 
 def get_saveable_data(data, data_type):
     """Convert a list of data objects into a list of dictionaries containing only data attributes."""
@@ -315,7 +351,8 @@ STAGES = ('demographic', 'social', 'course_of_disease', 'contact_draw', 'queue')
 def run_covid(seed, input_P, demographic_parameters, save_file=False, result_path='.',
               mode='result', contact_weight=1.0, quarantine_breach='with_unclear',
               imported_isolation='imported_delay', imported_factor=IMPORTED_FACTOR, seed_file=None,
-              stage_times=None, source_age=None, source_profiles=None):
+              stage_times=None, source_age=None, source_profiles=None, seed_course='model',
+              observed_isolation='icu'):
     """Simulate one Monte-Carlo run of the given mode.
 
     Args:
@@ -345,6 +382,9 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
             each a dict with 'age' (a whole year in 0-100, or None to draw it) and what the
             Cheng recording reads; source case k takes profile k, and its course record keeps
             it as 'index_profile'. None, the default, leaves the records' keys unchanged.
+        seed_course: First-wave modes: one of SEED_COURSE_OPTIONS (B98).
+        observed_isolation: Under seed_course='observed', when a recorded seed is isolated:
+            one of data_synthesize.OBSERVED_ISOLATION_RULES.
 
     Returns:
         The demographic, social, course-of-disease and contact data of every case.
@@ -428,6 +468,7 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                     symptom_to_recovered_transition_p, critically_ill_to_recovered_transition_p]
 
     result_path = Path(result_path)
+    observed_courses = {}  # B98: filled for the first-wave modes under seed_course='observed'
     if mode in FIRST_WAVE_SEED_FILES:
         seed_path = seed_file or FIRST_WAVE_SEED_FILES[mode]
         time_limit = 365
@@ -437,6 +478,11 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
         # dates of E29, which used the confirmation date as the infection date and seeded local
         # cases with a known source.
         first_wave_seeds = load_first_wave_seeds(seed_path)
+        if seed_course not in SEED_COURSE_OPTIONS:
+            raise ValueError(f'seed_course must be one of {SEED_COURSE_OPTIONS}, got '
+                             f'{seed_course!r}')
+        observed_courses = (observed_seed_courses(str(seed_path), observed_isolation)
+                            if seed_course == 'observed' else {})
         # B74: infection probabilities of a seed in home quarantine are multiplied by this.
         breach = (float(quarantine_breach) if not isinstance(quarantine_breach, str)
                   else QUARANTINE_BREACH[quarantine_breach])
@@ -695,12 +741,16 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                 # B78 option A2: the onset-to-isolation delay of an imported seed from the data.
                 imported_seed = seed_case is not None and seed_case['seed_type'] == 'imported'
                 seed_onset_delays = onset_delays if imported_seed else None
+                # B98: the recorded course of a local seed of unknown source, when asked for.
+                observed = (None if seed_case is None
+                            else observed_courses.get(seed_case['case_id']))
                 course_of_disease_data = Draw_course_of_disease_data(infection_day, latent_period_gamma, infectious_period_gamma, incubation_period_gamma, symptom_to_isolation_gamma,
                                                                      asymptomatic_to_recovered_gamma, symptomatic_to_critically_ill_gamma, symptomatic_to_recovered_gamma,
                                                                      critically_ill_to_recovered_gamma, infection_to_death_gamma, negative_to_confirmed_gamma, natural_immunity_rate, transition_p,
                                                                      age=case_age, source_confirmed_day=source_confirmed_day, age_p=age_p,
                                                                      tracing_delay=tracing_delay,
-                                                                     onset_to_isolation_sample=seed_onset_delays)
+                                                                     onset_to_isolation_sample=seed_onset_delays,
+                                                                     observed_course=observed)
                 # print('Infection day: ', infection_day)
                 course_of_disease_data.draw_course_of_disease()
                 if seed_case is not None:
@@ -965,6 +1015,14 @@ def main() -> None:
     parser.add_argument('--imported_factor', type=float, default=IMPORTED_FACTOR,
                         help='B78 option C: transmission factor of the imported seeds in the '
                              'community (1 = off)')
+    parser.add_argument('--seed_course', type=str, default='model',
+                        choices=list(SEED_COURSE_OPTIONS),
+                        help='first-wave modes: course of the recorded local seeds of unknown '
+                             'source (B98)')
+    parser.add_argument('--observed_isolation', type=str, default='icu',
+                        choices=['icu', 'confirmed'],
+                        help='with --seed_course observed: isolate at ICU when earlier than '
+                             'confirmation, or at confirmation (B98)')
     parser.add_argument('--seed_file', type=str, default=None,
                         help='first-wave modes: seed table replacing the mode\'s own (B79)')
     parser.add_argument('--stream', type=int, default=None,
@@ -986,7 +1044,8 @@ def main() -> None:
     contact_weight = args.contact_weight
     quarantine_breach = args.quarantine_breach
     options = {'imported_isolation': args.imported_isolation,
-               'imported_factor': args.imported_factor, 'seed_file': args.seed_file}
+               'imported_factor': args.imported_factor, 'seed_file': args.seed_file,
+               'seed_course': args.seed_course, 'observed_isolation': args.observed_isolation}
     if contact_weight != 1.0 and mode != 'spread_Taiwan_weight':
         raise SystemExit('--contact_weight applies to spread_Taiwan_weight only')
     result_path = Path(args.result_path)
