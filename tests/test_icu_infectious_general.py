@@ -274,3 +274,64 @@ def test_the_stage_commands_carry_the_flag_only_off_the_default(tmp_path, settin
         assert (args[-2:] == ["--icu-infectious", "shedding"]) is expect or (
             "--icu-infectious" in args
         ) is expect
+
+
+def test_the_replaced_period_reaches_the_attack_rate_profile():
+    """The daily attack-rate profile runs to the replaced end.
+
+    After isolation only health care stays, at the protection factor, as before (B23).
+    """
+    from covsyn.model.data_synthesize import (
+        HEALTH_CARE_POST_ISOLATION_PROTECTION,
+        LAYER_NAMES,
+        Draw_contact_data,
+    )
+
+    ends = {}
+    for setting in ("model", "shedding"):
+        for seed in range(200):
+            c = course(setting, seed, icu_share=0.99)
+            if np.isfinite(c.date_of_critically_ill) and post_onset(c) >= 8:
+                break
+        d = object.__new__(Draw_contact_data)
+        d.course_of_disease_data_object = c
+        d.attack_rate = {f"{layer}_attack_rate": np.ones(25) for layer in LAYER_NAMES}
+        d.layer_windows = {layer: 60 for layer in LAYER_NAMES}
+        d.infectiousness_multiplier = 1.0
+        profile = d.calculate_daily_secondary_attack_rate()["health_care"]
+        end = c.latent_period + c.infectious_period
+        assert profile[end - 1] > 0 and not profile[end + 1 :].any()
+        iso = int(c.monitor_isolation_period)
+        if iso + 1 < end:
+            assert profile[iso + 1] == pytest.approx(HEALTH_CARE_POST_ISOLATION_PROTECTION)
+        ends[setting] = end - c.incubation_period
+    assert ends["shedding"] >= 8
+
+
+def test_recorded_seeds_take_only_their_own_rule(run10_vector, demographic_parameters):
+    """A seed with a recorded course (B98, with B100's period) is not replaced again.
+
+    Its infectious period is the same under 'model' and 'shedding'.
+    """
+    from covsyn.model.data_synthesis_main import run_covid
+
+    vector = np.concatenate([run10_vector, [1.0, 1.67, 21, 1000, 1.0], [1.74], [10.0, 1.0], [1.0]])
+    kw = dict(
+        save_file=False,
+        mode="taiwan_first_outbreak_feb7",
+        seed_course="observed",
+        observed_isolation="confirmed",
+        severe_infectious=True,
+    )
+    seeds = {}
+    for setting in ("model", "shedding"):
+        courses = run_covid(
+            2, vector, copy.deepcopy(demographic_parameters), icu_infectious=setting, **kw
+        )[2]
+        seeds[setting] = {
+            c["seed_case_id"]: c["infectious_period"]
+            for c in courses
+            if c.get("seed_type") == "local_unknown"
+        }
+    assert seeds["model"] == seeds["shedding"]
+    assert set(seeds["model"]) >= {19, 24, 27}
