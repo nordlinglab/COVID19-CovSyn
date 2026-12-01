@@ -1089,6 +1089,27 @@ def goodness_of_fit(actual: np.ndarray, predicted: np.ndarray, window: int = 1) 
     return out
 
 
+def local_cases_only(courses: list[dict], contacts: list) -> tuple[list[dict], list]:
+    """The local cases of a run and their contact records, in order.
+
+    Fig 7 compares Taiwan's local cases. Since B66 the first-outbreak runs seed every imported
+    case, so those seeds are dropped; a local seed of unknown source is itself a local case
+    (compare_first_wave.is_local_case). A run from before B66 has no seed types, and all its
+    cases count, as in the paper.
+
+    Args:
+        courses: The run's course of disease records.
+        contacts: The run's contact records, one per course.
+
+    Returns:
+        The kept courses and contacts.
+    """
+    from covsyn.validation.compare_first_wave import is_local_case
+
+    keep = [i for i, c in enumerate(courses) if is_local_case(c)]
+    return [courses[i] for i in keep], [contacts[i] for i in keep]
+
+
 def fig7(directory: Path, out_dir: Path) -> None:
     """Fig 7 and Table 3: the Taiwan first outbreak against the seeded CovSyn runs."""
     from datetime import timedelta
@@ -1106,6 +1127,7 @@ def fig7(directory: Path, out_dir: Path) -> None:
     for courses, contacts in iter_runs(directory):
         if len(courses) < len(SOURCE_CONFIRMED_DATES) + 1:
             continue
+        courses, contacts = local_cases_only(courses, contacts)
         series = transform_course_object_to_population_data(
             np.array(courses, dtype=object),
             np.array(contacts, dtype=object),

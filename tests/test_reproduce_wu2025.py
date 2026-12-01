@@ -206,3 +206,33 @@ def test_fig4_that_fails_leaves_no_earlier_run_s_figure(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         wu.fig4(run, out, evaluate=True)
     assert not any((out / name).exists() for name in wu.FIG4_OUTPUTS.values())
+
+
+def test_fig7_counts_only_local_cases_of_a_seeded_run():
+    """Fig 7 compares Taiwan's local cases, so imported seeds are dropped (B66 seeds them).
+
+    A local seed of unknown source is itself a local case, as compare_first_wave counts it.
+    """
+    from covsyn.figures.reproduce_wu2025 import local_cases_only
+
+    courses = [{"seed_type": "imported"}, {"seed_type": "local_unknown"}, {"seed_type": None},
+               {"seed_type": "imported"}]
+    contacts = ["c0", "c1", "c2", "c3"]
+    kept_courses, kept_contacts = local_cases_only(courses, contacts)
+    assert [c["seed_type"] for c in kept_courses] == ["local_unknown", None]
+    assert kept_contacts == ["c1", "c2"]
+
+
+def test_fig7_keeps_every_case_of_a_run_without_seed_types():
+    """Runs from before B66 carry no seed types; every case is local, as the paper had it."""
+    from covsyn.figures.reproduce_wu2025 import local_cases_only
+
+    courses = [{"infection_day": 0}, {"infection_day": 3}]
+    assert local_cases_only(courses, ["a", "b"]) == (courses, ["a", "b"])
+
+
+def test_fig7_local_filter_accepts_an_empty_run():
+    """An empty run gives empty lists."""
+    from covsyn.figures.reproduce_wu2025 import local_cases_only
+
+    assert local_cases_only([], []) == ([], [])
