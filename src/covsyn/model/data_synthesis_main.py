@@ -164,7 +164,7 @@ def load_first_wave_seeds(path):
 _OBSERVED_COURSES = {}  # B98: (seed_path, isolation) -> courses, read once per process
 
 
-def observed_seed_courses(seed_path, isolation):
+def observed_seed_courses(seed_path, isolation, severe=False):
     """The recorded course of each local seed of unknown source in a seed table (B98).
 
     Only seeds with a case number in the data (positive id) get one; copied seeds (B79) stand
@@ -173,6 +173,8 @@ def observed_seed_courses(seed_path, isolation):
     Args:
         seed_path: The scenario's seed table.
         isolation: One of data_synthesize.OBSERVED_ISOLATION_RULES.
+        severe: B100: mark the seeds with a recorded ICU admission, whose infectious period
+            then follows the post-onset shedding of hospitalised patients.
 
     Returns:
         case_id -> observed course for Draw_course_of_disease_data(observed_course=).
@@ -181,15 +183,17 @@ def observed_seed_courses(seed_path, isolation):
 
     from covsyn.data_processing.build_first_wave_seeds import CASES, observed_course
 
-    key = (seed_path, isolation)
+    key = (seed_path, isolation, severe)
     if key not in _OBSERVED_COURSES:
         seeds = pd.read_csv(seed_path)
         seeds = seeds[(seeds.seed_type == 'local_unknown') & (seeds.case_id > 0)]
         cases = pd.read_excel(CASES, sheet_name='Individual Data') if len(seeds) else None
-        _OBSERVED_COURSES[key] = {
-            int(r.case_id): {**observed_course(cases, int(r.case_id), r.infection_date),
-                             'isolation': isolation}
-            for r in seeds.itertuples()}
+        courses = {int(r.case_id): {**observed_course(cases, int(r.case_id), r.infection_date),
+                                    'isolation': isolation}
+                   for r in seeds.itertuples()}
+        for course in courses.values():
+            course['severe'] = bool(severe and course['icu'] is not None)
+        _OBSERVED_COURSES[key] = courses
     return _OBSERVED_COURSES[key]
 
 
@@ -389,7 +393,7 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
               mode='result', contact_weight=1.0, quarantine_breach='with_unclear',
               imported_isolation='imported_delay', imported_factor=IMPORTED_FACTOR, seed_file=None,
               stage_times=None, source_age=None, source_profiles=None, seed_course='model',
-              observed_isolation='icu', hospital_contacts=None):
+              observed_isolation='icu', hospital_contacts=None, severe_infectious=False):
     """Simulate one Monte-Carlo run of the given mode.
 
     Args:
@@ -425,6 +429,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
         hospital_contacts: Under seed_course='observed', the ward contacts per day of a
             recorded seed in hospital before its diagnosis, or 'outside_only' to stop only its
             outside contacts (B99); None, the default, leaves its contacts as they are.
+        severe_infectious: Under seed_course='observed', a recorded seed that went to ICU
+            stays infectious as long as hospitalised patients shed infectious virus (B100).
 
     Returns:
         The demographic, social, course-of-disease and contact data of every case.
@@ -512,6 +518,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
     ward_rules = {}  # B99: filled under hospital_contacts
     if hospital_contacts is not None and seed_course != 'observed':
         raise ValueError("hospital_contacts needs seed_course='observed'")
+    if severe_infectious and seed_course != 'observed':
+        raise ValueError("severe_infectious needs seed_course='observed'")
     if mode in FIRST_WAVE_SEED_FILES:
         seed_path = seed_file or FIRST_WAVE_SEED_FILES[mode]
         time_limit = 365
@@ -524,7 +532,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
         if seed_course not in SEED_COURSE_OPTIONS:
             raise ValueError(f'seed_course must be one of {SEED_COURSE_OPTIONS}, got '
                              f'{seed_course!r}')
-        observed_courses = (observed_seed_courses(str(seed_path), observed_isolation)
+        observed_courses = (observed_seed_courses(str(seed_path), observed_isolation,
+                                                  severe=severe_infectious)
                             if seed_course == 'observed' else {})
         if hospital_contacts is not None:
             ward_rules = hospital_rules(str(seed_path), observed_courses, hospital_contacts)
@@ -1073,6 +1082,9 @@ def main() -> None:
     parser.add_argument('--hospital_contacts', type=str, default=None,
                         help="with --seed_course observed: ward contacts per day of a recorded "
                              "seed in hospital before diagnosis, or 'outside_only' (B99)")
+    parser.add_argument('--severe_infectious', action='store_true',
+                        help='with --seed_course observed: recorded ICU seeds stay infectious as '
+                             'long as hospitalised patients shed virus (B100)')
     parser.add_argument('--seed_file', type=str, default=None,
                         help='first-wave modes: seed table replacing the mode\'s own (B79)')
     parser.add_argument('--stream', type=int, default=None,
@@ -1098,7 +1110,8 @@ def main() -> None:
                'seed_course': args.seed_course, 'observed_isolation': args.observed_isolation,
                'hospital_contacts': (args.hospital_contacts
                                      if args.hospital_contacts in (None, 'outside_only')
-                                     else float(args.hospital_contacts))}
+                                     else float(args.hospital_contacts)),
+               'severe_infectious': args.severe_infectious}
     if contact_weight != 1.0 and mode != 'spread_Taiwan_weight':
         raise SystemExit('--contact_weight applies to spread_Taiwan_weight only')
     result_path = Path(args.result_path)

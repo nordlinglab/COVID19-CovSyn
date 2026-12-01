@@ -621,6 +621,11 @@ class Draw_social_data:
 # confirmation, the day protection is known to have started.
 OBSERVED_ISOLATION_RULES = ('icu', 'confirmed')
 OBSERVED_EVENTS = ('onset', 'confirmed', 'icu', 'death', 'recovery')
+# B100: infectious days after onset of a recorded seed that went to ICU, Gamma(shape, scale)
+# fitted to van Kampen et al. 2021 (Nat Commun 12:267, https://doi.org/10.1038/s41467-020-20568-4):
+# hospitalised patients shed infectious virus a median 8 days after onset, IQR 5-11; the fit
+# gives a median 7.75 and quartiles 5.2 and 11.1.
+SEVERE_POST_ONSET_GAMMA = (3.40, 2.52)
 
 
 def _checked_observed_course(observed):
@@ -640,7 +645,9 @@ def _checked_observed_course(observed):
     if observed.get('onset') is not None and observed['onset'] > observed['confirmed']:
         raise ValueError(f"onset day {observed['onset']} is after confirmation day "
                          f"{observed['confirmed']}")
-    return {key: observed.get(key) for key in (*OBSERVED_EVENTS, 'isolation')}
+    out = {key: observed.get(key) for key in (*OBSERVED_EVENTS, 'isolation')}
+    out['severe'] = bool(observed.get('severe', False))
+    return out
 
 
 class Draw_course_of_disease_data:
@@ -931,7 +938,10 @@ class Draw_course_of_disease_data:
             The same tuple as draw_course_of_disease().
         """
         obs = self.observed_course
-        self.infectious_period = max(1, self.draw_infectious_period())
+        if obs['severe']:  # B100: the infectious period follows from the post-onset days
+            self.infectious_period = np.inf
+        else:
+            self.infectious_period = max(1, self.draw_infectious_period())
         window = self.draw_pre_onset_window()
         if obs['onset'] is not None:
             self.incubation_period = int(obs['onset'])
@@ -944,6 +954,10 @@ class Draw_course_of_disease_data:
                                          int(obs['confirmed']))
             self.latent_period = min(self.latent_period, self.incubation_period)
             self.pre_onset_window = self.incubation_period - self.latent_period
+        if obs['severe']:
+            shape, scale = SEVERE_POST_ONSET_GAMMA
+            post_onset = max(1, int(round(np.random.gamma(shape, scale))))
+            self.infectious_period = int(self.pre_onset_window + post_onset)
         infectious_end = self.latent_period + self.infectious_period
 
         isolation = obs['confirmed']

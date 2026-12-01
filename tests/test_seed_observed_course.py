@@ -266,3 +266,72 @@ def test_the_model_course_is_unchanged_by_default(
     ]
     key = ["infection_day", "positive_test_date", "monitor_isolation_period"]
     assert [[c[k] for k in key] for c in runs[0]] == [[c[k] for k in key] for c in runs[1]]
+
+
+# ---------------------------------------------------------------- B100: severe infectious period
+
+
+def post_onset(c):
+    """Infectious days after onset: latent + infectious period - incubation."""
+    return c.latent_period + c.infectious_period - c.incubation_period
+
+
+def test_a_severe_seed_stays_infectious_about_eight_days_after_onset():
+    """Hospitalised patients shed infectious virus a median 8 days after onset.
+
+    van Kampen et al. 2021 (IQR 5-11); the drawn post-onset days follow that distribution.
+    """
+    days = [
+        post_onset(course({**CASE24, "isolation": "confirmed", "severe": True}, s))
+        for s in range(400)
+    ]
+    assert np.median(days) == pytest.approx(7.75, abs=1.0)
+    assert np.percentile(days, 25) == pytest.approx(5.2, abs=1.0)
+    assert np.percentile(days, 75) == pytest.approx(11.1, abs=1.5)
+    assert min(days) >= 1
+
+
+def test_a_severe_seed_keeps_its_recorded_onset_and_dates():
+    """The longer period changes no recorded date."""
+    c = course({**CASE24, "isolation": "confirmed", "severe": True})
+    assert c.incubation_period == 6
+    assert c.positive_test_date == 10 + 34
+    assert c.date_of_critically_ill == 10 + 25
+
+
+def test_without_the_flag_the_post_onset_days_stay_the_model_s():
+    """The model's own infectious period is shorter; the flag alone lengthens it."""
+    plain = [post_onset(course({**CASE24, "isolation": "confirmed"}, s)) for s in range(200)]
+    severe = [
+        post_onset(course({**CASE24, "isolation": "confirmed", "severe": True}, s))
+        for s in range(200)
+    ]
+    assert np.median(severe) > np.median(plain)
+
+
+def test_severe_infectious_needs_the_observed_course(run10_vector, demographic_parameters):
+    """The longer period is for recorded ICU seeds, so it needs the recorded course."""
+    from covsyn.model.data_synthesis_main import run_covid
+
+    vector = np.concatenate([run10_vector, [1.0, 1.67, 21, 1000, 1.0], [1.74], [10.0, 1.0], [1.0]])
+    with pytest.raises(ValueError):
+        run_covid(
+            0,
+            vector,
+            copy.deepcopy(demographic_parameters),
+            save_file=False,
+            mode="taiwan_first_outbreak_feb29",
+            severe_infectious=True,
+        )
+
+
+def test_only_seeds_with_a_recorded_icu_are_marked_severe():
+    """In mar18, the six February seeds went to ICU; the five March seeds did not."""
+    from covsyn.model.data_synthesis_main import observed_seed_courses
+
+    courses = observed_seed_courses(
+        "variable/taiwan_first_wave_seeds_mar18.csv", "confirmed", severe=True
+    )
+    severe = sorted(k for k, v in courses.items() if v["severe"])
+    assert severe == [19, 24, 27, 34, 50, 268]
+    assert not courses[124]["severe"]
