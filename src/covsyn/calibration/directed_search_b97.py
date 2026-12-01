@@ -9,7 +9,7 @@ validates the locked vector next to B96's on streams 296 and 297. A checklist is
 B97 is the specification. Its result supplements the main run and B96; it replaces neither.
 
 Usage (repository root):
-    python -m covsyn.calibration.directed_search_b97 OUT_DIR --start S97.txt \\
+    uv run python -m covsyn.calibration.directed_search_b97 OUT_DIR --start S97.txt \\
         --b96 B96_CHOSEN.txt RUN_DIR...
 
 RUN_DIR holds selected/firefly_best.txt; the ten Task 10 runs are the interpolation donors.

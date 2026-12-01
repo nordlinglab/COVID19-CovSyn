@@ -9,7 +9,7 @@ checklist on stream 301 and validates the chosen vector on streams 298 and 299. 
 supplements the pre-specified main run; it does not replace it.
 
 Usage (repository root):
-    python -m covsyn.calibration.directed_search OUT_DIR RUN_DIR... --base RUN_DIR \\
+    uv run python -m covsyn.calibration.directed_search OUT_DIR RUN_DIR... --base RUN_DIR \\
         --donor RUN_DIR
 
 RUN_DIR holds selected/firefly_best.txt. --base and --donor give the two extra starts, the base
