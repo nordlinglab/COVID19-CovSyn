@@ -661,8 +661,16 @@ class Draw_course_of_disease_data:
                  critically_ill_to_recovered_gamma, infection_to_death_gamma, negative_to_confirmed_gamma,
                  natural_immunity_rate, transition_p, age=np.nan, source_confirmed_day=np.nan, age_p=None,
                  tracing_delay=TRACING_DELAY_MEAN,
-                 onset_to_isolation_sample=None, observed_course=None):
+                 onset_to_isolation_sample=None, observed_course=None,
+                 icu_infectious='model', severe_rng=None):
         self.infection_day = infection_day
+        # B101: 'shedding' replaces the post-onset infectious days of an ICU case, drawn from
+        # severe_rng (its own stream, so the case's other draws stay as under 'model').
+        from covsyn.model.scenario import checked_icu_infectious
+        self.icu_infectious = checked_icu_infectious(icu_infectious)
+        if self.icu_infectious == 'shedding' and severe_rng is None:
+            raise ValueError("icu_infectious='shedding' needs its own severe_rng")
+        self.severe_rng = severe_rng
         # B98: a first-wave seed whose course is recorded in the data (onset, confirmation,
         # ICU, death, closure, in days from infection, and the 'isolation' rule); None draws
         # the course as for any other case.
@@ -992,6 +1000,21 @@ class Draw_course_of_disease_data:
                 self.infectious_period, self.date_of_critically_ill, self.date_of_recovery,
                 self.date_of_death, self.positive_test_date)
 
+    def replace_icu_post_onset_days(self) -> None:
+        """Replace an ICU case's infectious days after onset (B101).
+
+        The days after onset are drawn from SEVERE_POST_ONSET_GAMMA on the case's own stream,
+        so they may be shorter or longer than the model's; the infectious period ends no later
+        than the case's death or closure. The onset, isolation and outcome stay as drawn.
+        """
+        shape, scale = SEVERE_POST_ONSET_GAMMA
+        post_onset = max(1, int(round(self.severe_rng.gamma(shape, scale))))
+        end = self.incubation_period + post_onset
+        outcome = self.date_of_death if np.isfinite(self.date_of_death) else self.date_of_recovery
+        if np.isfinite(outcome):
+            end = min(end, outcome - self.infection_day)
+        self.infectious_period = max(1, int(np.floor(end - self.latent_period)))
+
     def draw_course_of_disease(self):
         """Draw the whole course of disease for one case.
 
@@ -1117,6 +1140,8 @@ class Draw_course_of_disease_data:
                         self.draw_time_from_infection_to_death(
                             lower_bound=earliest_end + 1 - self.infection_day)
 
+        if self.icu_infectious == 'shedding' and np.isfinite(self.date_of_critically_ill):
+            self.replace_icu_post_onset_days()
         self.apply_icu_isolation()
         self.natural_immunity_status = self.draw_natural_immunity_status()
 

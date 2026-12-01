@@ -68,10 +68,12 @@ _WORKER_PROCESS = None
 _WORKER_CHENG = None
 _WORKER_SIMULATIONS = None
 _WORKER_TAIWAN_MATRIX = None
+_WORKER_ICU_INFECTIOUS = 'model'  # B101: the model setting every simulation of this worker uses
 
 
 def init_worker(demographic_parameters, taiwan_matrix_columns, stage_timing=False,
-                profile_dir=None, cheng=None, simulations=None, taiwan_matrix=None):
+                profile_dir=None, cheng=None, simulations=None, taiwan_matrix=None,
+                icu_infectious='model'):
     """Give each worker the read-only data once, instead of once per task.
 
     Task 5: stage_timing times run_covid's stages in every task of this worker; profile_dir,
@@ -79,16 +81,18 @@ def init_worker(demographic_parameters, taiwan_matrix_columns, stage_timing=Fals
     Task 6: cheng, the Cheng et al. (2020) contact counts, attack rates and bin weights, and
     simulations, S (default fo.SIMULATIONS_PER_EVALUATION), are what evaluate_candidate needs;
     taiwan_matrix, the energy test's Taiwan data, spares it reading the file for every candidate.
+    B101: icu_infectious, the model setting of covsyn.model.scenario, reaches every simulation.
     """
     global _WORKER_DEMOGRAPHIC_PARAMETERS, _WORKER_TAIWAN_MATRIX_COLUMNS, _WORKER_STAGE_TIMING
     global _WORKER_PROFILE, _WORKER_PROCESS, _WORKER_CHENG, _WORKER_SIMULATIONS
-    global _WORKER_TAIWAN_MATRIX
+    global _WORKER_TAIWAN_MATRIX, _WORKER_ICU_INFECTIOUS
     _WORKER_DEMOGRAPHIC_PARAMETERS = demographic_parameters
     _WORKER_TAIWAN_MATRIX_COLUMNS = taiwan_matrix_columns
     _WORKER_STAGE_TIMING = stage_timing
     _WORKER_CHENG = cheng
     _WORKER_SIMULATIONS = simulations
     _WORKER_TAIWAN_MATRIX = taiwan_matrix
+    _WORKER_ICU_INFECTIOUS = icu_infectious
     _WORKER_PROCESS = psutil.Process()  # this worker, for its memory reads (Task 5)
     _WORKER_PROFILE = None if profile_dir is None else profiling.start_worker_profile(profile_dir)
 
@@ -231,7 +235,8 @@ def _simulate(seeds, P, columns, clock):
     for seed in seeds:
         started = time.perf_counter_ns()
         (demographic_list, social_list, course_list, contact_list), profile = (
-            cheng_recording.simulate(seed, P, demographic_parameters, stage_times=clock.stage_ns))
+            cheng_recording.simulate(seed, P, demographic_parameters, stage_times=clock.stage_ns,
+                                     icu_infectious=_WORKER_ICU_INFECTIOUS))
         simulated = time.perf_counter_ns()
         clock.run_covid_ns += simulated - started
         cases = []

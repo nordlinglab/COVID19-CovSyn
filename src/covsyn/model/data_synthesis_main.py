@@ -42,6 +42,8 @@ IMPORTED_ISOLATION_OPTIONS = ('model', 'imported_delay')
 SEED_COURSE_OPTIONS = ('model', 'observed')
 # B99: admission dates of the recorded seeds that were in hospital before their diagnosis.
 ADMISSIONS_FILE = './variable/taiwan_first_wave_admissions.csv'
+# B101: second entropy word of the stream of the replaced post-onset days of ICU cases.
+ICU_INFECTIOUS_STREAM = 101
 # B78 C: q calibrated under A2 with run 19 candidate 60, 400 runs (2026-11-02): with q = 1 the
 # 118 imported community seeds of the 2020-04-12 scenario infect 36.2 people, q = 0.294 gives
 # 12.1 (data 12). Recalibrate when the vector or the isolation changes.
@@ -393,7 +395,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
               mode='result', contact_weight=1.0, quarantine_breach='with_unclear',
               imported_isolation='imported_delay', imported_factor=IMPORTED_FACTOR, seed_file=None,
               stage_times=None, source_age=None, source_profiles=None, seed_course='model',
-              observed_isolation='icu', hospital_contacts=None, severe_infectious=False):
+              observed_isolation='icu', hospital_contacts=None, severe_infectious=False,
+              icu_infectious='model'):
     """Simulate one Monte-Carlo run of the given mode.
 
     Args:
@@ -431,6 +434,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
             outside contacts (B99); None, the default, leaves its contacts as they are.
         severe_infectious: Under seed_course='observed', a recorded seed that went to ICU
             stays infectious as long as hospitalised patients shed infectious virus (B100).
+        icu_infectious: B101, covsyn.model.scenario's model setting for every drawn course
+            ('model', or 'shedding'); a seed with a recorded course (B98) keeps its own.
 
     Returns:
         The demographic, social, course-of-disease and contact data of every case.
@@ -515,6 +520,10 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
 
     result_path = Path(result_path)
     observed_courses = {}  # B98: filled for the first-wave modes under seed_course='observed'
+    # B101: the replaced post-onset days come from their own stream, so a case's other draws
+    # are the same under either setting.
+    severe_rng = (np.random.default_rng([int(seed), ICU_INFECTIOUS_STREAM])
+                  if icu_infectious == 'shedding' else None)
     ward_rules = {}  # B99: filled under hospital_contacts
     if hospital_contacts is not None and seed_course != 'observed':
         raise ValueError("hospital_contacts needs seed_course='observed'")
@@ -805,7 +814,9 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                                                                      age=case_age, source_confirmed_day=source_confirmed_day, age_p=age_p,
                                                                      tracing_delay=tracing_delay,
                                                                      onset_to_isolation_sample=seed_onset_delays,
-                                                                     observed_course=observed)
+                                                                     observed_course=observed,
+                                                                     icu_infectious=icu_infectious,
+                                                                     severe_rng=severe_rng)
                 # print('Infection day: ', infection_day)
                 course_of_disease_data.draw_course_of_disease()
                 if seed_case is not None:
@@ -1085,6 +1096,8 @@ def main() -> None:
     parser.add_argument('--severe_infectious', action='store_true',
                         help='with --seed_course observed: recorded ICU seeds stay infectious as '
                              'long as hospitalised patients shed virus (B100)')
+    from covsyn.model.scenario import add_icu_infectious_argument
+    add_icu_infectious_argument(parser)  # B101
     parser.add_argument('--seed_file', type=str, default=None,
                         help='first-wave modes: seed table replacing the mode\'s own (B79)')
     parser.add_argument('--stream', type=int, default=None,
@@ -1111,7 +1124,8 @@ def main() -> None:
                'hospital_contacts': (args.hospital_contacts
                                      if args.hospital_contacts in (None, 'outside_only')
                                      else float(args.hospital_contacts)),
-               'severe_infectious': args.severe_infectious}
+               'severe_infectious': args.severe_infectious,
+               'icu_infectious': args.icu_infectious}
     if contact_weight != 1.0 and mode != 'spread_Taiwan_weight':
         raise SystemExit('--contact_weight applies to spread_Taiwan_weight only')
     result_path = Path(args.result_path)
@@ -1162,10 +1176,12 @@ def main() -> None:
             results.append(run_covid(seed=seeds[i], input_P=input_P,
                                      demographic_parameters=demographic_parameters, save_file=True,
                                      result_path=result_path, mode=mode,
-                                     source_profiles=source_profiles_for(mode, seeds[i])))
+                                     source_profiles=source_profiles_for(mode, seeds[i]),
+                                     icu_infectious=options['icu_infectious']))
         # E84: the cohort's provenance, as for cheng2020; this mode's seeds start at 0.
         write_run_metadata(result_path, mode=mode, seed_start=0, monte_carlo_number=mc_number,
-                           parameter_path=str(parameter_path), **source_profiles_metadata(mode))
+                           parameter_path=str(parameter_path), **source_profiles_metadata(mode),
+                           icu_infectious=options['icu_infectious'])
         print("--- Done %s seconds ---" % (time.time() - start_time))
     else:
         full_batches = mc_number // cpu_cores

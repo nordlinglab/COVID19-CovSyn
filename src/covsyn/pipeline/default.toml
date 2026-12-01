@@ -43,3 +43,7 @@ previous_checks = ""   # checks.json of the previous run, to compare with (PREVI
 
 [run]
 workers = 0   # 0: each step's own default (Task 2); otherwise COVSYN_WORKERS for every step
+
+[model]
+icu_infectious = "model"   # B101: "shedding" gives ICU cases the post-onset infectious days of
+                           # hospitalised patients (van Kampen et al. 2021) in every stage

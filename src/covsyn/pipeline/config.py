@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from covsyn.calibration import run_size, seed_streams, step_schedule
+from covsyn.model import scenario
 
 PACKAGED = Path(__file__).resolve().parent
 
@@ -44,6 +45,7 @@ class PipelineConfig:
     age_rr_cases: int = 20000
     previous_checks: str = ""
     workers: int | None = None  # None: each step's own default
+    icu_infectious: str = "model"  # B101: covsyn.model.scenario's setting, for every stage
 
 
 # Settings that existed and are gone, with the reason a file that still sets one is given.
@@ -98,6 +100,7 @@ SCHEMA: dict[str, dict[str, tuple[str, type, Any]]] = {
         "previous_checks": ("previous_checks", str, None),
     },
     "run": {"workers": ("workers", int, 0)},
+    "model": {"icu_infectious": ("icu_infectious", str, None)},
 }
 
 
@@ -120,6 +123,11 @@ def _value(section: str, key: str, raw: Any) -> tuple[str, Any]:
     if field in STREAMS:
         try:
             seed_streams.require(raw, *STREAMS[field])
+        except ValueError as error:
+            raise ValueError(f"[{section}] {key}: {error}") from None
+    if field == "icu_infectious":
+        try:
+            scenario.checked_icu_infectious(raw)
         except ValueError as error:
             raise ValueError(f"[{section}] {key}: {error}") from None
     if field == "workers":

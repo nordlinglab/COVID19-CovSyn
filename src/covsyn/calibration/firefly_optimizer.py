@@ -1687,7 +1687,8 @@ class Firefly:
             initializer=_init_reduction_worker,
             initargs=(demographic_parameters, _taiwan.shape[1], self.stage_timing,
                       self.profile_dir, (Cheng_contact_array, Cheng_attack_rate, norm_weights),
-                      self.simulations, _taiwan))
+                      self.simulations, _taiwan,
+                      self.run_settings.get('icu_infectious', 'model')))  # B101
         failed = False
         try:  # the pool and the tables are closed however the run ends
             clock = timings.GenerationClock(-1, max_workers)
@@ -2026,6 +2027,21 @@ def recorded_stream(run_dir: Path) -> int:
         not_resumable(f'{run_dir} cannot be resumed: its config.json stream: {error}')
 
 
+def recorded_icu_infectious(run_dir: Path) -> str:
+    """The ICU infectious-period setting a run recorded in its config.json (B101).
+
+    A run without the key, or without a config.json (a run of before Task 3), used the model's
+    own course, which is the default.
+    """
+    from covsyn.model import scenario
+    try:
+        config = json.loads((Path(run_dir) / 'config.json').read_text(encoding='utf-8-sig'))
+    except FileNotFoundError:
+        return scenario.DEFAULT_ICU_INFECTIOUS
+    value = config.get('settings', {}).get('icu_infectious', scenario.DEFAULT_ICU_INFECTIOUS)
+    return scenario.checked_icu_infectious(value)
+
+
 def check_resumed_bounds(run_dir: Path, lower: np.ndarray, upper: np.ndarray) -> None:
     """Refuse to resume a run under bounds other than those it started with (Task 7).
 
@@ -2160,7 +2176,10 @@ def resume_arguments(args: argparse.Namespace) -> str:
                                       ('--without-warm-starts',
                                        getattr(args, 'without_warm_starts', False) or None),
                                       ('--stage-timings',
-                                       getattr(args, 'stage_timings', False) or None))
+                                       getattr(args, 'stage_timings', False) or None),
+                                      ('--icu-infectious',
+                                       None if getattr(args, 'icu_infectious', 'model') == 'model'
+                                       else args.icu_infectious))
              if value is not None]  # --seed 0 and a bare --warm_start are given too
     if given:  # a mistake in the command, reported before anything is read
         sys.exit(f'--resume takes the directory, seed, mode, stream and step schedule from the '
@@ -2172,6 +2191,7 @@ def resume_arguments(args: argparse.Namespace) -> str:
         not_resumable(problem)
     args.seed, mode, args.stage_timings = resumed_settings(args.resume)
     args.stream = recorded_stream(args.resume)
+    args.icu_infectious = recorded_icu_infectious(args.resume)  # B101: as the run started
     args.alpha_0, args.alpha_end, args.g_plan = recorded_schedule(args.resume)
     return mode
 
@@ -2236,6 +2256,8 @@ def main() -> None:
                              f'(default {DEFAULT_ALPHA_END})')
     parser.add_argument('--g-plan', type=positive_int, default=None,
                         help="planned run length G_plan (default: the mode's generations)")
+    from covsyn.model.scenario import add_icu_infectious_argument
+    add_icu_infectious_argument(parser)  # B101
     parser.add_argument('--stage-timings', action='store_true',
                         help="time run_covid's stages into timings_evaluation.csv")
     parser.add_argument('--without-warm-starts', action='store_true',
@@ -2330,6 +2352,8 @@ def main() -> None:
     fa = Firefly(pop_size, schedule[0], betamin, gamma, seed=args.seed, alpha_end=schedule[1],
                  g_plan=schedule[2])
     fa.run_settings = {'mode': mode}
+    if args.icu_infectious != 'model':  # B101: recorded only off the default
+        fa.run_settings['icu_infectious'] = args.icu_infectious
     if mode == 'production':  # Task 9: traced to pilot 2's choice, and stopped by its rule
         fa.run_settings['pilot'] = args.pilot
         fa.run_settings['stop_rule'] = monitoring.STOP_RULE

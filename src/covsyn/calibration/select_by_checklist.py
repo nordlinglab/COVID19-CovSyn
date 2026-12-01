@@ -39,6 +39,7 @@ import numpy as np
 
 from covsyn.calibration import seed_streams
 from covsyn.calibration.revalidation import write_best_file
+from covsyn.model import scenario
 from covsyn.runtime import hardware
 
 MONTE_CARLO = 1000
@@ -71,12 +72,14 @@ def evaluate_candidate(
     workdir: Path,
     env: dict,
     stream: int = seed_streams.SELECTION_STREAM,
+    icu_infectious: str = scenario.DEFAULT_ICU_INFECTIOUS,
 ) -> dict:
     """Generate the candidate's data, measure its age risk ratio and run the checklist.
 
     ``stream`` is 301, the seeds the choice is made on, unless a validation repeats the
     checklist on seeds no choice saw (290-299, B96), or the directed search runs it on its
-    search seeds (250, 251) or chooses on 302 (B97).
+    search seeds (250, 251) or chooses on 302 (B97). ``icu_infectious`` is the model setting
+    of covsyn.model.scenario (B101), passed to both simulating commands.
     """
     seed_streams.require(
         stream,
@@ -109,6 +112,7 @@ def evaluate_candidate(
                     str(workdir),
                     "--stream",
                     str(stream),
+                    *scenario.cli_args(icu_infectious),
                 ],
                 log,
                 env=env,
@@ -124,6 +128,7 @@ def evaluate_candidate(
                 str(age_rr),
                 "--stream",
                 str(stream),
+                *scenario.cli_args(icu_infectious),
             ],
             log,
             env=env,
@@ -156,6 +161,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("top", type=int, nargs="?", default=5)
     hardware.add_workers_argument(parser)  # Task 2: was CPU_CORES, default 24 (D3)
+    scenario.add_icu_infectious_argument(parser)  # B101
     args = parser.parse_args(argv)
     source, out_dir, top = args.source, args.out_dir, args.top
     env = dict(os.environ)
@@ -182,7 +188,8 @@ def main(argv: list[str] | None = None) -> None:
         index = int(r["candidate"])
         cost = float(r["validation_mean"])
         counts = evaluate_candidate(
-            vectors[index], cost, out_dir / "candidates" / f"candidate_{index}", env
+            vectors[index], cost, out_dir / "candidates" / f"candidate_{index}", env,
+            icu_infectious=args.icu_infectious,
         )
         rows.append({"candidate": index, "validation_mean": cost, **counts})
         print(

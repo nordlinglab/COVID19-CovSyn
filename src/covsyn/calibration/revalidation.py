@@ -31,6 +31,7 @@ from typing import Any
 import numpy as np
 
 from covsyn.calibration import run_size, seed_streams
+from covsyn.model import scenario
 from covsyn.runtime import hardware
 
 REPORTED_OUTCOMES = (
@@ -346,6 +347,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("firefly_dir", type=Path)
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("blocks", type=int, nargs="?", default=10)  # E95: 4 left it noisy
+    scenario.add_icu_infectious_argument(parser)  # B101: must match the optimiser's run
     parser.add_argument(
         "--stream",
         type=int,
@@ -366,6 +368,10 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(str(error))
     if args.blocks < 1:
         parser.error(f"the blocks must be 1 or more, not {args.blocks}")
+    recorded = fo.recorded_icu_infectious(args.firefly_dir)
+    if recorded != args.icu_infectious:  # B101: candidates scored under another model
+        parser.error(f"{args.firefly_dir} was optimised with icu_infectious={recorded!r}, not "
+                     f"{args.icu_infectious!r}")
     if args.archive_best is not None and args.archive_best < 1:
         parser.error(f"--archive-best must be 1 or more, not {args.archive_best}")
     firefly_dir, out_dir, blocks = args.firefly_dir, args.out_dir, args.blocks
@@ -400,7 +406,8 @@ def main(argv: list[str] | None = None) -> None:
 
     rows = []
     with concurrent.futures.ProcessPoolExecutor(
-        max_workers=workers, initializer=fast_cost.init_worker, initargs=(demo, columns)
+        max_workers=workers, initializer=fast_cost.init_worker,
+        initargs=(demo, columns, False, None, None, None, None, args.icu_infectious),
     ) as pool:
         for index, (vector, training_cost) in enumerate(zip(vectors, train, strict=True)):
             totals, outcomes = score(vector, demo, pool, cheng, seed_blocks, simulations)

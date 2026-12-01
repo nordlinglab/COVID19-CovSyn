@@ -97,7 +97,8 @@ def count_batch(seeds, P):
     infections = np.zeros((5, 4))
     for seed in seeds:
         _demo, _social, _course, contact_list = run_covid(
-            seed, P, copy.deepcopy(demographic_parameters), save_file=False)
+            seed, P, copy.deepcopy(demographic_parameters), save_file=False,
+            icu_infectious=fast_cost._WORKER_ICU_INFECTIOUS)  # B101
         if not contact_list:
             continue
         record = contact_list[0]                      # the index case, matching verify_phaseD
@@ -144,6 +145,8 @@ def parse_arguments(argv=None):
     parser.add_argument('n', nargs='?', type=int, default=20000)
     hardware.add_workers_argument(parser)  # Task 2: was 32 workers (D3)
     parser.add_argument('--out', default='validation_reference/age_rr.json')
+    from covsyn.model.scenario import add_icu_infectious_argument
+    add_icu_infectious_argument(parser)  # B101
     parser.add_argument('--stream', type=int, default=seed_streams.SELECTION_STREAM,
                         help='seed stream of the checklist it scores: 301, the chosen seeds '
                              '(default), 300, the reported ones, 290-299, a validation '
@@ -215,7 +218,8 @@ def main():
     print('age risk ratio on %d index cases, parameters from %s' % (args.n, directory))
     start = time.perf_counter()
     executor = concurrent.futures.ProcessPoolExecutor(
-        max_workers=workers, initializer=fast_cost.init_worker, initargs=(demo, columns))
+        max_workers=workers, initializer=fast_cost.init_worker,
+        initargs=(demo, columns, False, None, None, None, None, args.icu_infectious))
     batches = seed_batches(args.stream, args.n, workers)
     contacts = np.zeros((5, 4))
     infections = np.zeros((5, 4))
@@ -308,7 +312,9 @@ def main():
 
     out = Path(args.out)
     write_measurement(out,
-        {'n_index_cases': args.n, 'stream': args.stream, 'parameters_from': str(directory),
+        {'n_index_cases': args.n, 'stream': args.stream,
+         **({} if args.icu_infectious == 'model' else {'icu_infectious': args.icu_infectious}),
+         'parameters_from': str(directory),
          'total_infections': int(total_infections.sum()),
          'cheng_comparable_layers': CHENG_COMPARABLE,
          'cheng_comparable_infections': int(cheng_infections.sum()),
