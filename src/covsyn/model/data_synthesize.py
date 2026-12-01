@@ -1121,9 +1121,13 @@ class Draw_contact_data:
                  natural_immunity_status_list, overdispersion_rate, overdispersion_weight,
                  age_risk_ratios, age_p, layer_age_p=None, community_dispersion=None,
                  community_event=None, community_exponent=None, seed_rule=None,
-                 group_infected=None, work_calendar=None, school_calendar=None):
+                 group_infected=None, work_calendar=None, school_calendar=None,
+                 hospital_rule=None):
         # B66: {'arrival_day', 'status'} for a seed case of the Taiwan first wave, else None.
         self.seed_rule = seed_rule
+        # B99: {'admission', 'confirmed', 'rate'} for a first-wave seed in hospital before its
+        # diagnosis (days from infection; rate None keeps the model's health care), else None.
+        self.hospital_rule = hospital_rule
         # B75: work_calendar.WorkCalendar of the run, or None for a case at work every day.
         self.work_calendar = work_calendar
         # B77: school_calendar.SchoolCalendar of the run, or None for school open every day.
@@ -1869,6 +1873,52 @@ class Draw_contact_data:
             if layer == 'municipality' and getattr(self, 'municipality_event_mask', None) is not None:
                 self.municipality_event_mask = self.municipality_event_mask[keep]
 
+    def apply_hospital_rule(self):
+        """A seed in hospital before its diagnosis meets the ward, not the outside (B99).
+
+        Between admission and confirmation (days from infection, admission included,
+        confirmation excluded) the case meets nobody at home, school, work or in the community,
+        and its clinic contacts of those days are replaced by ward contacts: Poisson(rate) per
+        day, each a person met on that day only. The days before confirmation carry no
+        protection factor; from confirmation the usual isolation rules apply. A rate of None
+        only stops the outside contacts (the control). A contact left without any day is
+        dropped, as apply_seed_rule() does.
+
+        Raises:
+            ValueError: A stay without any day, or a negative rate.
+        """
+        rule = self.hospital_rule
+        start, end, rate = int(rule['admission']), int(rule['confirmed']), rule['rate']
+        if end <= max(start, 0):
+            raise ValueError(f'hospital stay {start}-{end} has no day before confirmation')
+        if rate is not None and rate < 0:
+            raise ValueError(f'ward contact rate must be non-negative, got {rate}')
+        start = max(start, 0)
+        attributes = {'household': 'household_contacts_matrix',
+                      'school': 'school_class_contacts_matrix',
+                      'workplace': 'workplace_contacts_matrix',
+                      'health_care': 'health_care_contacts_matrix',
+                      'municipality': 'municipality_contacts_matrix'}
+        for layer, attribute in attributes.items():
+            if layer == 'health_care' and rate is None:
+                continue
+            matrix = np.array(getattr(self, attribute), dtype=bool)
+            if matrix.ndim != 2:
+                continue
+            matrix[:, start:end] = False
+            keep = matrix.any(axis=1)
+            matrix = matrix[keep]
+            mask = getattr(self, 'municipality_event_mask', None)
+            if layer == 'municipality' and mask is not None:
+                self.municipality_event_mask = mask[keep]
+            if layer == 'health_care':
+                days = np.arange(start, min(end, matrix.shape[1]))
+                counts = np.random.poisson(rate, size=len(days))
+                ward = np.zeros((int(counts.sum()), matrix.shape[1]), dtype=bool)
+                ward[np.arange(ward.shape[0]), np.repeat(days, counts)] = True
+                matrix = np.vstack([matrix, ward])
+            setattr(self, attribute, matrix)
+
     def apply_shared_group(self):
         """Mark the contacts that are group members already infected (B69).
 
@@ -1929,6 +1979,8 @@ class Draw_contact_data:
             self.apply_school_calendar()
         if self.seed_rule is not None:
             self.apply_seed_rule()
+        if self.hospital_rule is not None:
+            self.apply_hospital_rule()
         if self.group_infected:
             self.apply_shared_group()
         attack_rate_profiles = self.calculate_daily_secondary_attack_rate()

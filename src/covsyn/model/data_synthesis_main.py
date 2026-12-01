@@ -40,6 +40,8 @@ IMPORTED_ISOLATION_OPTIONS = ('model', 'imported_delay')
 # course (onset, confirmation, ICU, death, closure); 'model' draws it as for any case. Copied
 # seeds (B79, negative ids) and imported seeds always keep the model's course.
 SEED_COURSE_OPTIONS = ('model', 'observed')
+# B99: admission dates of the recorded seeds that were in hospital before their diagnosis.
+ADMISSIONS_FILE = './variable/taiwan_first_wave_admissions.csv'
 # B78 C: q calibrated under A2 with run 19 candidate 60, 400 runs (2026-11-02): with q = 1 the
 # 118 imported community seeds of the 2020-04-12 scenario infect 36.2 people, q = 0.294 gives
 # 12.1 (data 12). Recalibrate when the vector or the isolation changes.
@@ -189,6 +191,41 @@ def observed_seed_courses(seed_path, isolation):
                              'isolation': isolation}
             for r in seeds.itertuples()}
     return _OBSERVED_COURSES[key]
+
+
+def load_admissions(path=ADMISSIONS_FILE):
+    """case_id -> admission date (ISO) of the seeds in hospital before diagnosis (B99)."""
+    import csv
+    with open(path, newline='') as f:
+        return {int(row['case_id']): row['admission_date'] for row in csv.DictReader(f)}
+
+
+def hospital_rules(seed_path, observed, hospital_contacts):
+    """The ward rule of each recorded seed admitted before its confirmation (B99).
+
+    Args:
+        seed_path: The scenario's seed table, for each seed's infection date.
+        observed: case_id -> observed course (observed_seed_courses).
+        hospital_contacts: Ward contacts per day, or 'outside_only' for the control that only
+            stops the outside contacts.
+
+    Returns:
+        case_id -> {'admission', 'confirmed', 'rate'} for Draw_contact_data(hospital_rule=).
+    """
+    import pandas as pd
+    rate = None if hospital_contacts == 'outside_only' else float(hospital_contacts)
+    admissions = load_admissions()
+    seeds = pd.read_csv(seed_path).set_index('case_id')
+    rules = {}
+    for case_id, course in observed.items():
+        if case_id not in admissions or case_id not in seeds.index:
+            continue
+        day = (pd.Timestamp(admissions[case_id])
+               - pd.Timestamp(seeds.loc[case_id, 'infection_date'])).days
+        if day < course['confirmed']:
+            rules[case_id] = {'admission': int(day), 'confirmed': int(course['confirmed']),
+                              'rate': rate}
+    return rules
 
 def get_saveable_data(data, data_type):
     """Convert a list of data objects into a list of dictionaries containing only data attributes."""
@@ -352,7 +389,7 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
               mode='result', contact_weight=1.0, quarantine_breach='with_unclear',
               imported_isolation='imported_delay', imported_factor=IMPORTED_FACTOR, seed_file=None,
               stage_times=None, source_age=None, source_profiles=None, seed_course='model',
-              observed_isolation='icu'):
+              observed_isolation='icu', hospital_contacts=None):
     """Simulate one Monte-Carlo run of the given mode.
 
     Args:
@@ -385,6 +422,9 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
         seed_course: First-wave modes: one of SEED_COURSE_OPTIONS (B98).
         observed_isolation: Under seed_course='observed', when a recorded seed is isolated:
             one of data_synthesize.OBSERVED_ISOLATION_RULES.
+        hospital_contacts: Under seed_course='observed', the ward contacts per day of a
+            recorded seed in hospital before its diagnosis, or 'outside_only' to stop only its
+            outside contacts (B99); None, the default, leaves its contacts as they are.
 
     Returns:
         The demographic, social, course-of-disease and contact data of every case.
@@ -469,6 +509,9 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
 
     result_path = Path(result_path)
     observed_courses = {}  # B98: filled for the first-wave modes under seed_course='observed'
+    ward_rules = {}  # B99: filled under hospital_contacts
+    if hospital_contacts is not None and seed_course != 'observed':
+        raise ValueError("hospital_contacts needs seed_course='observed'")
     if mode in FIRST_WAVE_SEED_FILES:
         seed_path = seed_file or FIRST_WAVE_SEED_FILES[mode]
         time_limit = 365
@@ -483,6 +526,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                              f'{seed_course!r}')
         observed_courses = (observed_seed_courses(str(seed_path), observed_isolation)
                             if seed_course == 'observed' else {})
+        if hospital_contacts is not None:
+            ward_rules = hospital_rules(str(seed_path), observed_courses, hospital_contacts)
         # B74: infection probabilities of a seed in home quarantine are multiplied by this.
         breach = (float(quarantine_breach) if not isinstance(quarantine_breach, str)
                   else QUARANTINE_BREACH[quarantine_breach])
@@ -744,6 +789,7 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                 # B98: the recorded course of a local seed of unknown source, when asked for.
                 observed = (None if seed_case is None
                             else observed_courses.get(seed_case['case_id']))
+                ward_rule = None if seed_case is None else ward_rules.get(seed_case['case_id'])
                 course_of_disease_data = Draw_course_of_disease_data(infection_day, latent_period_gamma, infectious_period_gamma, incubation_period_gamma, symptom_to_isolation_gamma,
                                                                      asymptomatic_to_recovered_gamma, symptomatic_to_critically_ill_gamma, symptomatic_to_recovered_gamma,
                                                                      critically_ill_to_recovered_gamma, infection_to_death_gamma, negative_to_confirmed_gamma, natural_immunity_rate, transition_p,
@@ -803,7 +849,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                                                                       seed_case['quarantine_from_day']}),
                                                  group_infected=group_infected,
                                                  work_calendar=work_calendar,
-                                                 school_calendar=school_days)
+                                                 school_calendar=school_days,
+                                                 hospital_rule=ward_rule)
 
                 _, population_size = contact_data.draw_contact_data(input_P)
                 for layer in SHARED_GROUP_LAYERS:  # B69: the new infections join the group
@@ -1023,6 +1070,9 @@ def main() -> None:
                         choices=['icu', 'confirmed'],
                         help='with --seed_course observed: isolate at ICU when earlier than '
                              'confirmation, or at confirmation (B98)')
+    parser.add_argument('--hospital_contacts', type=str, default=None,
+                        help="with --seed_course observed: ward contacts per day of a recorded "
+                             "seed in hospital before diagnosis, or 'outside_only' (B99)")
     parser.add_argument('--seed_file', type=str, default=None,
                         help='first-wave modes: seed table replacing the mode\'s own (B79)')
     parser.add_argument('--stream', type=int, default=None,
@@ -1045,7 +1095,10 @@ def main() -> None:
     quarantine_breach = args.quarantine_breach
     options = {'imported_isolation': args.imported_isolation,
                'imported_factor': args.imported_factor, 'seed_file': args.seed_file,
-               'seed_course': args.seed_course, 'observed_isolation': args.observed_isolation}
+               'seed_course': args.seed_course, 'observed_isolation': args.observed_isolation,
+               'hospital_contacts': (args.hospital_contacts
+                                     if args.hospital_contacts in (None, 'outside_only')
+                                     else float(args.hospital_contacts))}
     if contact_weight != 1.0 and mode != 'spread_Taiwan_weight':
         raise SystemExit('--contact_weight applies to spread_Taiwan_weight only')
     result_path = Path(args.result_path)
