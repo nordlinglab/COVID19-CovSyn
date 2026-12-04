@@ -77,7 +77,7 @@ purpose: Lists every value that calibrates or constrains CovSyn, where it is use
 
 | # | 常數 | 值 | 程式位置 | 程式宣稱的來源 | 狀態 | 待辦 | 建議新值 |
 |---|---|---|---|---|---|---|---|
-| 3.1 | `TRACING_DELAY_MEAN` | 1 天（Poisson） | `DS` | PMC7605820：台灣疾管署約一天內匡列 | ⬜ | 存論文、摘錄原文；M6 要求改成可調參數 | — |
+| 3.1 | `TRACING_DELAY_MEAN` | 1 天（Poisson） | `DS` | 假設；PMC7605820 只報告發病到通報中位數 1 天，不支持確診到匡列 1 天（2026-12-04 更正） | ⬜ | 存論文、摘錄原文；M6 要求改成可調參數 | — |
 | 3.2 | 疫調涵蓋率 | 100%（感染源確診後，所有被他感染的人都會被追到） | `DS` 第 716–731 行 | 未記錄（隱含假設） | 🔧 | 標為假設；找文獻 | — |
 | 3.3 | `HEALTH_CARE_POST_ISOLATION_DAYS` | 14 天 | `DS` | 程式註解：假設，無台灣來源 | 🔧 | | — |
 | 3.4 | `HEALTH_CARE_POST_ISOLATION_PROTECTION` | 0.25 | `DS` | 同上 | 🔧 | | — |
@@ -213,7 +213,7 @@ purpose: Lists every value that calibrates or constrains CovSyn, where it is use
 | `daily_workplace` | 只量 | 全人口 1.65 包含無工作者與沒上班的日子 |
 | P[205] 群組飽和 a | 種子 10，[2, 60] | 教授 2026-10-19「平常約碰到 10 人」；Timpka 2016 工作區段中位數 20；Lowery-North 2013 醫護每班 13.5 位不同同事 |
 | P[206] 群組形狀 k | 種子 1，[0.2, 5] | 由上面三個目標校準 |
-| P[207] 疫調延遲 | 鎖定 1 天 | PMC7605820；目標函數無法辨識，見 B65 |
+| P[207] 疫調延遲 | 鎖定 1 天 | 假設（PMC7605820 不支持，見 B65）；目標函數無法辨識 |
 | Cheng 每例傳染數 | ×2.82（家戶 0.28、醫療 0.17、社區 0.028） | Cheng 2020 表 2（本土 18、境外移入 4）＋figshare 1–100 號（本土 29、境外移入 71），見 B67、E102 |
 | R 驗收 | [0.37, 0.98] | Cheng 2020 本土 18 / 29，精確 Poisson |
 | 第一波種子 | 354 例 | figshare 個案資料＋本土感染源分類，見 B66 |

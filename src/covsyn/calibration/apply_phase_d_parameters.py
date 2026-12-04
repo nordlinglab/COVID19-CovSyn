@@ -195,8 +195,9 @@ COMMUNITY_POWER_LAW_COURSE_INDEX = COMMUNITY_POWER_LAW_INDEX - CONTACT_PARAMETER
 WORK_GROUP = ((10.0, 2.0, 60.0), (1.0, 0.2, 5.0))
 WORK_GROUP_COURSE_INDEX = WORK_GROUP_SATURATION_INDEX - CONTACT_PARAMETER_COUNT
 # B65 (2026-10-24, professor 2026-10-12): the mean delay from the infector's confirmation to the
-# contact's isolation is a parameter, P[207]. It is LOCKED at 1 day (Taiwan CDC quarantined named
-# contacts within about a day of confirmation, PMC7605820): the objective simulates one index case
+# contact's isolation is a parameter, P[207]. It is LOCKED at 1 day, an assumption (PMC7605820
+# reports only a median onset-to-notification time of 1 day, not this interval): the
+# objective simulates one index case
 # for one day (mode 'result'), so almost no case in it has an infector and the delay cannot be
 # identified there; a free bound would let it drift without information and change the spread
 # validation. Jian 2020's 3 days (IQR 1-5) is last exposure to quarantine, a different interval

@@ -15,8 +15,9 @@ SHARED_GROUP_LAYERS = ('household', 'school', 'workplace')
 # ----------------------------------------------------------------------------------------
 
 # B26: days between the infector being confirmed and the contact being isolated by the
-# contact-tracing team. Taiwan CDC traced and quarantined named contacts within about a day
-# of confirmation (PMC7605820); drawn as Poisson(1) so it varies between cases.
+# contact-tracing team. The mean of 1 day is an assumption: no source found reports this
+# interval (PMC7605820 reports a median onset-to-notification time of 1 day, a different
+# interval). Drawn as Poisson(1) so it varies between cases.
 TRACING_DELAY_MEAN = 1.0
 
 # B74: quarantine breach probability of a first-wave seed in home quarantine (professor,
