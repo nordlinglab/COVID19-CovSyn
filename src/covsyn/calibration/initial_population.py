@@ -42,7 +42,7 @@ LHS_SEED = 20261109
 WARM_STARTS = ("results/models/phaseD_run10/firefly_best.txt",
                "results/models/phaseD_run19/firefly_best.txt")  # fmt: skip
 VARIABLE = Path("./variable")
-CURRENT_VERSION = 1  # the population every run starts from
+CURRENT_VERSION = 2  # B103: dimension 212 (v1: 208)
 
 
 def _parameter_space():
