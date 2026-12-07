@@ -1,0 +1,52 @@
+dataset,case_id,case_type,onset,first_visit,onset_to_first_visit,note
+first_wave_2020,2,Abroad,2020-01-20,2020-01-23,3,
+first_wave_2020,6,Abroad,2020-01-25,2020-01-25,0,
+first_wave_2020,8,Local,2020-01-26,2020-01-26,0,household contact of case 5
+first_wave_2020,9,Local,2020-01-27,2020-01-28,1,
+first_wave_2020,10,Abroad,2020-01-21,2020-01-22,1,
+first_wave_2020,12,Abroad,2020-02-01,2020-02-04,3,
+first_wave_2020,13,Abroad,2020-02-03,2020-02-04,1,
+first_wave_2020,14,Abroad,2020-01-26,2020-02-01,6,abroad until 02-01
+first_wave_2020,15,Abroad,2020-01-28,2020-02-03,6,abroad until 02-01
+first_wave_2020,16,Abroad,2020-02-01,2020-02-03,2,
+first_wave_2020,19,Local,2020-01-27,2020-02-03,7,
+first_wave_2020,21,Local,2020-02-06,2020-02-06,0,
+first_wave_2020,24,Local,2020-01-22,2020-01-22,0,four clinic visits 01-22 to 01-29
+first_wave_2020,28,Local,2020-01-31,2020-02-04,4,
+first_wave_2020,33,Abroad,2020-02-25,2020-02-26,1,
+first_wave_2020,39,Abroad,2020-02-20,2020-02-21,1,abroad until 02-21
+first_wave_2020,44,Abroad,2020-03-02,2020-03-03,1,abroad until 03-03
+first_wave_2020,47,Abroad,2020-03-09,2020-03-09,0,
+first_wave_2020,48,Abroad,2020-03-09,2020-03-09,0,
+first_wave_2020,50,Local,2020-02-27,2020-03-07,9,
+first_wave_2020,51,Abroad,2020-03-11,2020-03-11,0,
+first_wave_2020,52,Abroad,2020-03-12,2020-03-12,0,
+first_wave_2020,53,Abroad,2020-03-11,2020-03-11,0,
+first_wave_2020,54,Abroad,2020-03-11,2020-03-12,1,
+first_wave_2020,55,Abroad,2020-03-12,2020-03-12,0,
+first_wave_2020,56,Abroad,2020-03-08,2020-03-13,5,abroad until 03-13
+first_wave_2020,59,Abroad,2020-03-12,2020-03-13,1,
+first_wave_2020,62,Abroad,2020-03-12,2020-03-14,2,abroad until 03-14
+first_wave_2020,63,Abroad,2020-03-13,2020-03-13,0,
+first_wave_2020,64,Abroad,2020-03-14,2020-03-15,1,
+first_wave_2020,74,Abroad,2020-03-14,2020-03-15,1,
+first_wave_2020,75,Abroad,2020-03-08,2020-03-13,5,
+first_wave_2020,76,Abroad,2020-03-12,2020-03-16,4,
+first_wave_2020,77,Abroad,2020-03-10,2020-03-14,4,visit abroad
+first_wave_2020,82,Abroad,2020-03-11,2020-03-14,3,dates from the data's visit field
+first_wave_2020,100,Local,2020-03-12,2020-03-12,0,dates from the data's visit field
+first_wave_2020,102,Abroad,2020-03-11,2020-03-16,5,mild cough at entry
+first_wave_2020,103,Local,2020-03-15,2020-03-16,1,
+first_wave_2020,124,Local,2020-03-17,2020-03-18,1,
+first_wave_2020,156,Local,2020-03-12,2020-03-16,4,
+first_wave_2020,160,Abroad,2020-03-14,2020-03-14,0,
+first_wave_2020,186,Local,2020-03-17,2020-03-20,3,
+first_wave_2020,269,Local,2020-03-23,2020-03-23,0,
+first_wave_2020,291,Abroad,2020-03-22,2020-03-26,4,
+first_wave_2020,301,Abroad,2020-03-06,2020-03-06,0,
+first_wave_2020,307,Local,2020-03-25,2020-03-25,0,
+first_wave_2020,322,Local,2020-03-26,2020-03-26,0,
+first_wave_2020,336,Local,2020-03-17,2020-03-26,9,
+first_wave_2020,343,Local,2020-03-20,2020-03-24,4,
+first_wave_2020,352,Local,2020-03-30,2020-03-30,0,
+first_wave_2020,379,Local,2020-04-04,2020-04-04,0,
