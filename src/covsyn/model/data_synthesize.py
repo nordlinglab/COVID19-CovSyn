@@ -146,6 +146,59 @@ def tracing_delay_mean(P: Sequence[float]) -> float:
     return delay
 
 
+# B103 (2026-12-07, professor): "a probability for detection during hospital visit for other
+# reasons". A case may visit a health care facility on any day -- before onset for other
+# reasons (v_o = P[208]), after onset because it is ill (v_s = P[209]) -- and a visit while the
+# case is detectable (from the end of the latent period) finds the infection with probability
+# q_o = P[210] before onset or when asymptomatic, q_s = P[211] after onset. The case's own
+# confirmation (Gamma P[43..45]), tracing and intensive care stay; isolation is the earliest.
+# The health care contacts before isolation are met on the visit days, so Cheng et al.
+# (2020)'s early contacts (visits around onset) and late ones (repeated visits before a late
+# confirmation) can both appear; one contact curve could not give both (test of 2026-12-07).
+# Appended so that every older vector keeps the model it was calibrated with.
+HOSPITAL_VISIT_FIRST_INDEX = 208
+HOSPITAL_VISIT_COUNT = 4
+
+
+def hospital_visit_parameters(P: Sequence[float]) -> tuple[float, float, float, float] | None:
+    """Read (v_o, v_s, q_o, q_s) = P[208..211] (B103), or None for an older, shorter vector.
+
+    Raises:
+        ValueError: A value is not a probability in [0, 1].
+    """
+    if len(P) < HOSPITAL_VISIT_FIRST_INDEX + HOSPITAL_VISIT_COUNT:
+        return None
+    values = tuple(float(v) for v in
+                   P[HOSPITAL_VISIT_FIRST_INDEX:HOSPITAL_VISIT_FIRST_INDEX + HOSPITAL_VISIT_COUNT])
+    for v in values:
+        if not (np.isfinite(v) and 0.0 <= v <= 1.0):
+            raise ValueError(f'hospital visit probabilities {values} must lie in [0, 1]')
+    return values
+
+
+def assign_health_care_days(contacts: int, visit_days: Sequence[int], isolation: int,
+                            window_end: int, rng: np.random.Generator) -> np.ndarray:
+    """Meet each health care contact on one health care day (B103).
+
+    The health care days are the visits before isolation, the isolation day (the case is
+    confirmed or admitted) and the days in hospital after it up to window_end. Each contact is
+    met once, on a day drawn with equal weight; the total number of contacts is drawn by the
+    caller as before (P[21]), so the visits move the contacts in time without adding to them.
+
+    Returns:
+        Boolean matrix (contacts x window_end + 1); no rows when there is no contact or no day.
+    """
+    width = int(window_end) + 1
+    days = sorted({int(d) for d in visit_days if 0 <= d < isolation}
+                  | set(range(int(isolation), int(window_end) + 1)))
+    days = [d for d in days if d < width]
+    if contacts <= 0 or not days:
+        return np.zeros((0, width), dtype=bool)
+    matrix = np.zeros((int(contacts), width), dtype=bool)
+    matrix[np.arange(int(contacts)), rng.choice(days, size=int(contacts))] = True
+    return matrix
+
+
 def draw_work_group(coworkers: int, saturation: float, shape: float) -> int:
     """Draw the work group met inside a company with this many coworkers (B64).
 
@@ -662,8 +715,17 @@ class Draw_course_of_disease_data:
                  natural_immunity_rate, transition_p, age=np.nan, source_confirmed_day=np.nan, age_p=None,
                  tracing_delay=TRACING_DELAY_MEAN,
                  onset_to_isolation_sample=None, observed_course=None,
-                 icu_infectious='model', severe_rng=None):
+                 icu_infectious='model', severe_rng=None, hospital_visits=None, visit_rng=None):
         self.infection_day = infection_day
+        # B103: (v_o, v_s, q_o, q_s) of hospital_visit_parameters, or None for the model before
+        # B103. The visits use their own stream (visit_rng) so the case's other draws are the
+        # same with and without them.
+        if hospital_visits is not None and visit_rng is None:
+            raise ValueError('hospital_visits needs its own visit_rng')
+        self.hospital_visits = hospital_visits
+        self.visit_rng = visit_rng
+        self.visit_days = []
+        self.first_visit_after_onset = np.nan
         # B101: 'shedding' replaces the post-onset infectious days of an ICU case, drawn from
         # severe_rng (its own stream, so the case's other draws stay as under 'model').
         from covsyn.model.scenario import checked_icu_infectious
@@ -675,6 +737,10 @@ class Draw_course_of_disease_data:
         # ICU, death, closure, in days from infection, and the 'isolation' rule); None draws
         # the course as for any other case.
         self.observed_course = _checked_observed_course(observed_course)
+        # B103: a recorded seed keeps its recorded visits, confirmation and isolation (the
+        # conditions of the reconstruction), so no visit is drawn for it.
+        if self.observed_course is not None:
+            self.hospital_visits = None
         # B20 / B26: the age of the case (severity depends on it) and the day its infector
         # was confirmed (contact tracing isolates this case shortly afterwards).
         self.age = age
@@ -911,6 +977,48 @@ class Draw_course_of_disease_data:
 
         return (natural_immunity_status)
 
+    def draw_hospital_visits(self, horizon: int) -> int | None:
+        """Draw the health care visits on days 0..horizon and the day a visit finds the case (B103).
+
+        Before onset (or for an asymptomatic case) a visit happens with probability v_o and
+        finds the case with q_o; from onset on, v_s and q_s. A visit finds the case only from
+        the end of the latent period, when the test can be positive. The visits are kept in
+        visit_days; the drawing stops at the first detection.
+
+        Returns:
+            The day of the detecting visit, or None.
+        """
+        v_o, v_s, q_o, q_s = self.hospital_visits
+        onset = self.incubation_period
+        ill = np.isfinite(onset)
+        self.visit_days = []
+        for day in range(0, int(horizon) + 1):
+            after_onset = ill and day >= onset
+            if self.visit_rng.random() >= (v_s if after_onset else v_o):
+                continue
+            self.visit_days.append(day)
+            if day >= self.latent_period and self.visit_rng.random() < (q_s if after_onset else q_o):
+                return day
+        return None
+
+    def record_visits(self) -> None:
+        """Keep the visits up to isolation and the first one on or after onset (B103).
+
+        The case's own confirmation is a visit too, so a case confirmed by its symptoms has
+        seen a doctor on its isolation day at the latest. first_visit_after_onset is counted
+        from onset; NaN for an asymptomatic case or one isolated without a visit after onset.
+        """
+        iso = self.monitor_isolation_period
+        self.visit_days = [d for d in self.visit_days if d <= iso]
+        onset = self.incubation_period
+        if not np.isfinite(onset):
+            self.first_visit_after_onset = np.nan
+            return
+        seen = [d for d in self.visit_days if d >= onset]
+        if self.isolation_route in ('symptom', 'visit') and iso >= onset:
+            seen.append(iso)
+        self.first_visit_after_onset = float(min(seen) - onset) if seen else np.nan
+
     def apply_icu_isolation(self) -> None:
         """Isolate a case on the day it is admitted to intensive care (B52, finding E81).
 
@@ -1075,7 +1183,13 @@ class Draw_course_of_disease_data:
             # infectious period is over. Reporting is still complete (decision B18).
             isolation = infectious_end
             self.isolation_route = 'untraced'
-        self.monitor_isolation_period = int(max(0, round(isolation)))
+        isolation = int(max(0, round(isolation)))
+        # B103: a visit before that day may find the case first.
+        if self.hospital_visits is not None:
+            detected = self.draw_hospital_visits(isolation)
+            if detected is not None and detected < isolation:
+                isolation, self.isolation_route = detected, 'visit'
+        self.monitor_isolation_period = isolation
 
         # --- testing ------------------------------------------------------------------
         self.positive_test_date = self.draw_date_of_positive_test()
@@ -1143,6 +1257,7 @@ class Draw_course_of_disease_data:
         if self.icu_infectious == 'shedding' and np.isfinite(self.date_of_critically_ill):
             self.replace_icu_post_onset_days()
         self.apply_icu_isolation()
+        self.record_visits()
         self.natural_immunity_status = self.draw_natural_immunity_status()
 
         return (self.monitor_isolation_period, self.latent_period, self.incubation_period, self.infectious_period,
@@ -1668,9 +1783,17 @@ class Draw_contact_data:
         contact_p, contact_previous_day_p, healthy_p, symptom_p = P[21], P[22], P[23], P[24]
         p = [contact_p, contact_previous_day_p, healthy_p, symptom_p]
         steepness, symptom_phase, recover_phase = P[25], P[26], P[27]
-        self.health_care_contacts_matrix = self.draw_social_contacts_each_day(
-            social_size, p, steepness, symptom_phase, recover_phase,
-            end_day=self.layer_windows['health_care'])
+        course = self.course_of_disease_data_object
+        if getattr(course, 'hospital_visits', None) is None:
+            self.health_care_contacts_matrix = self.draw_social_contacts_each_day(
+                social_size, p, steepness, symptom_phase, recover_phase,
+                end_day=self.layer_windows['health_care'])
+        else:
+            # B103: the same number of contacts, met on the visit days and in hospital.
+            self.health_care_contacts_matrix = assign_health_care_days(
+                np.random.binomial(n=social_size, p=contact_p), course.visit_days,
+                course.monitor_isolation_period, self.layer_windows['health_care'],
+                course.visit_rng)
 
         # Municipality (community)
         contact_p, contact_previous_day_p, healthy_p, symptom_p = P[28], P[29], P[30], P[31]

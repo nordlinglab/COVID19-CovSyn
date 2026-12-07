@@ -16,7 +16,8 @@ from covsyn.calibration import seed_streams
 from covsyn.runtime import hardware
 from covsyn.model.work_calendar import WorkCalendar, first_wave_day_zero, weekday_calendar
 from covsyn.model.data_synthesize import (community_event_parameters, community_power_law_exponent,
-                                          tracing_delay_mean, work_group_parameters)
+                                          tracing_delay_mean, work_group_parameters,
+                                          hospital_visit_parameters)
 
 # B66: the two first-wave scenarios and their seed tables (build_first_wave_seeds). 'all' seeds every
 # imported case to 2020-04-12 with restrictions that grow over time; 'feb7' only the seeds before
@@ -44,6 +45,7 @@ SEED_COURSE_OPTIONS = ('model', 'observed')
 ADMISSIONS_FILE = './variable/taiwan_first_wave_admissions.csv'
 # B101: second entropy word of the stream of the replaced post-onset days of ICU cases.
 ICU_INFECTIOUS_STREAM = 101
+HOSPITAL_VISIT_STREAM = 208  # B103
 # B78 C: q calibrated under A2 with run 19 candidate 60, 400 runs (2026-11-02): with q = 1 the
 # 118 imported community seeds of the 2020-04-12 scenario infect 36.2 people, q = 0.294 gives
 # 12.1 (data 12). Recalibrate when the vector or the isolation changes.
@@ -282,6 +284,12 @@ def get_saveable_data(data, data_type):
         # E84: only present for a source case given a profile, so older output keeps its keys.
         if getattr(data, 'index_profile', None) is not None:
             data_dict['index_profile'] = data.index_profile
+        # B103: the visits up to isolation and the first one after onset, only under the
+        # mechanism, so the records of an older vector stay byte for byte as before.
+        if getattr(data, 'hospital_visits', None) is not None:
+            data_dict['visit_days'] = list(data.visit_days)
+            data_dict['first_visit_after_onset'] = data.first_visit_after_onset
+            data_dict['hospital_visits_on'] = True
     elif data_type == "contact":
         # Save contact data attributes
         data_dict = {
@@ -478,6 +486,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
     # P[205], P[206] (B64): the work group; None keeps B31's. P[207] (B65): tracing delay.
     work_group = work_group_parameters(input_P)
     tracing_delay = tracing_delay_mean(input_P)
+    # P[208..211] (B103): health care visits and detection at a visit; None for older vectors.
+    hospital_visits = hospital_visit_parameters(input_P)
     latent_period_gamma = {
         'latent_period_shape': input_P[37], 'latent_period_scale': input_P[38]}
     infectious_period_gamma = {
@@ -524,6 +534,9 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
     # are the same under either setting.
     severe_rng = (np.random.default_rng([int(seed), ICU_INFECTIOUS_STREAM])
                   if icu_infectious == 'shedding' else None)
+    # B103: the visits come from their own stream too, so the other draws stay as before.
+    visit_rng = (np.random.default_rng([int(seed), HOSPITAL_VISIT_STREAM])
+                 if hospital_visits is not None else None)
     ward_rules = {}  # B99: filled under hospital_contacts
     if hospital_contacts is not None and seed_course != 'observed':
         raise ValueError("hospital_contacts needs seed_course='observed'")
@@ -816,7 +829,9 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                                                                      onset_to_isolation_sample=seed_onset_delays,
                                                                      observed_course=observed,
                                                                      icu_infectious=icu_infectious,
-                                                                     severe_rng=severe_rng)
+                                                                     severe_rng=severe_rng,
+                                                                     hospital_visits=hospital_visits,
+                                                                     visit_rng=visit_rng)
                 # print('Infection day: ', infection_day)
                 course_of_disease_data.draw_course_of_disease()
                 if seed_case is not None:

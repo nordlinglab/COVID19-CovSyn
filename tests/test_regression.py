@@ -57,6 +57,9 @@ def test_cost_function_reproduces_run10(
 
     assert _close(float(total), rd.decode_float(FIXTURE["cost_total"]))
     expected = FIXTURE["cost_parts"]
+    # B103's two targets are measured only under the visit mechanism, which run 10 lacks.
+    for name in ("measured_onset_to_first_visit_mean", "measured_first_visit_within_3_days"):
+        assert np.isnan(parts.pop(name))
     assert set(parts) == set(expected)
     mismatched = [k for k in expected if not _close(float(parts[k]), rd.decode_float(expected[k]))]
     assert mismatched == []

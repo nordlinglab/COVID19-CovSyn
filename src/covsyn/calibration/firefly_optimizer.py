@@ -764,6 +764,14 @@ OUTCOME_TARGETS = {
     # The "1 day" of B26/E27 is Taiwan's POST-March-2020 figure, after tracing had scaled up;
     # the contact data this objective is fitted to is Cheng's 15 Jan - 18 Mar cohort.
     'onset_to_confirmation':  (5.0, 7.0, 1.0),
+    # B103 (2026-12-07): onset to the first health care visit, symptomatic index cases, only
+    # under the visit mechanism (NaN, so not charged, for older vectors). Taiwan's case
+    # narratives (figshare_taiwan_covid.xlsx; local cases and imported cases confirmed by
+    # 2020-03-31, visits arranged by health authorities excluded; n = 51,
+    # validation_reference/taiwan_onset_to_first_visit.csv): mean 2.04 days, 72.5% within
+    # 3 days; bootstrap 95% of the mean 1.41-2.75 and of the share 0.61-0.84 (20,000 draws).
+    'onset_to_first_visit_mean':  (1.41, 2.75, 1.0),
+    'first_visit_within_3_days':  (0.61, 0.84, 1.0),
 }
 
 # The five sar_* intervals ARE the calibration anchors, so they are taken from the module
@@ -867,19 +875,15 @@ def measure_outcomes(index_cases):
     # compare_healthcare_municipality.py so the figure and the objective cannot disagree.
     early = late = total = 0
     for course, contact, _ in index_cases:
-        onset = course['incubation_period']
-        if onset is None or np.isnan(onset):
-            continue
-        matrix = np.asarray(contact['health_care_contacts_matrix'], dtype=float)
-        if matrix.size == 0:
-            continue
-        first = np.argmax(matrix > 0, axis=1) - onset
-        total += len(first)
-        early += int((first < 4).sum())
-        late += int((first >= 8).sum())
+        e, l, n = medical_timing_counts(course, contact)
+        early, late, total = early + e, late + l, total + n
     if total:
         measured['medical_late_share'] = late / total
         measured['medical_early_share'] = early / total
+    # B103: onset to the first health care visit (only under the visit mechanism).
+    measured.update(first_visit_measures(
+        [c.get('first_visit_after_onset') for c, _, _ in index_cases
+         if c.get('hospital_visits_on')]))
 
     community = np.array([len(contact['municipality_effective_contacts'] or [])
                           for _, contact, _ in index_cases], dtype=float)
@@ -956,6 +960,42 @@ def measure_outcomes(index_cases):
                                   column('date_of_critically_ill'), column('infection_day'),
                                   column('incubation_period'), symptomatic))
     return measured
+
+
+def medical_timing_counts(course: dict, contact: dict) -> tuple[float, float, float]:
+    """Early (< day 4), late (day 8 on) and all health care contacts of one index case.
+
+    B103: under the visit mechanism the contacts are recorded as Cheng et al. (2020) recorded
+    them (cheng_recording.case_bins: first exposure inside the investigation period, which
+    ends at confirmation), so contacts in hospital after confirmation are not counted; the
+    model before B103 keeps the true first contact day (E59).
+    """
+    onset = course['incubation_period']
+    if onset is None or np.isnan(onset):
+        return 0.0, 0.0, 0.0
+    if course.get('hospital_visits_on'):
+        from covsyn.calibration.cheng_recording import GROUPS, case_bins
+        row = [name for name, _ in GROUPS].index('health_care')
+        bins = case_bins(course, contact, course.get('index_profile'))[row, 0]
+        return float(bins[0] + bins[1]), float(bins[4] + bins[5]), float(bins.sum())
+    matrix = np.asarray(contact['health_care_contacts_matrix'], dtype=float)
+    if matrix.size == 0:
+        return 0.0, 0.0, 0.0
+    first = np.argmax(matrix > 0, axis=1) - onset
+    return float((first < 4).sum()), float((first >= 8).sum()), float(len(first))
+
+
+def first_visit_measures(first_visits: list) -> dict:
+    """B103: mean days from onset to the first visit and the share within 3 days.
+
+    Over the symptomatic index cases that saw a doctor after onset; empty under the model
+    before B103 (the caller passes no values), so the targets stay NaN and uncharged.
+    """
+    days = np.array([d for d in first_visits if d is not None and np.isfinite(d)], dtype=float)
+    if not days.size:
+        return {}
+    return {'onset_to_first_visit_mean': float(days.mean()),
+            'first_visit_within_3_days': float(np.mean(days <= 3))}
 
 
 def course_timing(recovery: np.ndarray, positive: np.ndarray, critical: np.ndarray,

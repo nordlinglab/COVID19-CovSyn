@@ -50,7 +50,8 @@ from pathlib import Path
 import numpy as np
 
 from covsyn.model.data_synthesize import (COMMUNITY_EVENT_FIRST_INDEX, COMMUNITY_POWER_LAW_INDEX,
-                                          TRACING_DELAY_INDEX, WORK_GROUP_SATURATION_INDEX)
+                                          HOSPITAL_VISIT_FIRST_INDEX, TRACING_DELAY_INDEX,
+                                          WORK_GROUP_SATURATION_INDEX)
 
 from covsyn.calibration.sar_anchors import ATTACK_RATE_SLICE, CONTACT_DAYS_MEASURED_ON, LAYERS, \
     LAYER_CUMULATIVE_SAR, MEAN_CONTACT_DAYS, attack_rate_block
@@ -203,6 +204,22 @@ WORK_GROUP_COURSE_INDEX = WORK_GROUP_SATURATION_INDEX - CONTACT_PARAMETER_COUNT
 # that includes the infector's own detection; [1, 5] is the range for a sensitivity run.
 TRACING_DELAY = (1.0, 1.0, 1.0)
 TRACING_DELAY_COURSE_INDEX = TRACING_DELAY_INDEX - CONTACT_PARAMETER_COUNT
+# B103 (2026-12-07, professor): health care visits and detection at a visit, P[208..211]
+# (data_synthesize.hospital_visit_parameters). (seed, lower, upper), all searched:
+# * v_o = P[208], daily visit probability before onset or when asymptomatic (other reasons).
+#   Seeded at 0.04: about 15 outpatient visits per person per year in Taiwan (15 / 365); the
+#   bounds [0.005, 0.15] span a rarely to a frequently visiting person.
+# * v_s = P[209], daily visit probability from onset. Seeded at 0.4, which gives a mean of
+#   about 1.5 days to the first visit against Taiwan's 2.04 (n = 51, B103); [0.05, 0.95].
+# * q_o = P[210], probability a visit before onset (or by an asymptomatic case) finds the
+#   infection; seeded at 0.05 because testing in early 2020 needed symptoms or exposure;
+#   [0, 0.5].
+# * q_s = P[211], the same after onset; seeded at 0.2, [0, 0.9]. The case's own confirmation
+#   (Gamma P[43..45]) stays, so q_s only moves some confirmations earlier.
+# Calibrated to onset_to_first_visit_mean, first_visit_within_3_days, onset_to_confirmation and
+# Cheng's early and late health care shares (firefly_optimizer.OUTCOME_TARGETS).
+HOSPITAL_VISITS = ((0.04, 0.005, 0.15), (0.4, 0.05, 0.95), (0.05, 0.0, 0.5), (0.2, 0.0, 0.9))
+HOSPITAL_VISIT_COURSE_INDEX = HOSPITAL_VISIT_FIRST_INDEX - CONTACT_PARAMETER_COUNT
 
 # The five layers' daily attack-rate bounds are no longer patched in place here. They are
 # REBUILT from sar_anchors.py, which is the single source of truth for the anchors, the Ge
@@ -334,10 +351,11 @@ def main():
     else:
         value[i], lower[i], upper[i] = alpha_v, alpha_lo, alpha_hi
 
-    # P[205..207] (B64, B65) follow P[204] for the same reason.
+    # P[205..211] (B64, B65, B103) follow P[204] for the same reason.
     for i, (extra_v, extra_lo, extra_hi) in zip(
-            (WORK_GROUP_COURSE_INDEX, WORK_GROUP_COURSE_INDEX + 1, TRACING_DELAY_COURSE_INDEX),
-            (*WORK_GROUP, TRACING_DELAY), strict=True):
+            (WORK_GROUP_COURSE_INDEX, WORK_GROUP_COURSE_INDEX + 1, TRACING_DELAY_COURSE_INDEX,
+             *(HOSPITAL_VISIT_COURSE_INDEX + k for k in range(len(HOSPITAL_VISITS)))),
+            (*WORK_GROUP, TRACING_DELAY, *HOSPITAL_VISITS), strict=True):
         if len(value) == i:
             value = np.append(value, extra_v)
             lower = np.append(lower, extra_lo)
@@ -388,6 +406,8 @@ def main():
     print('  community power law alpha  %g (B62; P[28] is the shift s)' % alpha_v)
     print('  work group a, k seeds      %g, %g (B64)' % (WORK_GROUP[0][0], WORK_GROUP[1][0]))
     print('  tracing delay mean         %g day, locked (B65)' % TRACING_DELAY[0])
+    print('  hospital visit seeds       v_o %g, v_s %g, q_o %g, q_s %g (B103)'
+          % tuple(h[0] for h in HOSPITAL_VISITS))
     print('  parameter vector length    %d' % (37 + len(value)))
     print('  backup of the previous files in', BACKUP)
 

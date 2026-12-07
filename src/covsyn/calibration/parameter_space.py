@@ -17,6 +17,7 @@ import numpy as np
 from covsyn.model.data_synthesize import (
     COMMUNITY_EVENT_FIRST_INDEX,
     COMMUNITY_POWER_LAW_INDEX,
+    HOSPITAL_VISIT_FIRST_INDEX,
     WORK_GROUP_SATURATION_INDEX,
 )
 
@@ -81,15 +82,18 @@ def pad_pre_b54_vector(vector: np.ndarray, seed_vector: np.ndarray) -> np.ndarra
     Returns:
         The vector with the seed values of the missing tail appended when it has exactly the
         199 values of run 10 and earlier, the 204 values of runs 11-16 (before B62's
-        P[204]) or the 205 values of run 17 (before B64's P[205]); otherwise the vector
+        P[204]), the 205 values of run 17 (before B64's P[205]) or the 208 values of the
+        runs before B103's P[208]; otherwise the vector
         unchanged, so a misaligned vector of any other length still fails the caller's shape
         check instead of being padded into a plausible-looking start.
     """
     # B62: a vector of run 11-16 ends before P[204] and is padded the same way; B64: so does
     # a run-17 vector, which ends before P[205].
+    # B103: so does a vector of the B65-B102 runs, which ends before P[208].
     if (
         vector.size
-        in (COMMUNITY_EVENT_FIRST_INDEX, COMMUNITY_POWER_LAW_INDEX, WORK_GROUP_SATURATION_INDEX)
+        in (COMMUNITY_EVENT_FIRST_INDEX, COMMUNITY_POWER_LAW_INDEX, WORK_GROUP_SATURATION_INDEX,
+            HOSPITAL_VISIT_FIRST_INDEX)
         and vector.size < seed_vector.size
     ):
         return np.concatenate([vector, seed_vector[vector.size :]])

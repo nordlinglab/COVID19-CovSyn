@@ -157,17 +157,11 @@ def _index_case_scalars(course, contact, social=None):
         # B55: ordinary contacts only, see contact_measures.contacts_per_day_before_onset.
         out[f'per_day_{layer}'] = contacts_per_day_before_onset(course, contact, layer)
 
-    medical_early = medical_late = medical_total = 0
-    if not (onset is None or np.isnan(onset)):
-        matrix = np.asarray(contact['health_care_contacts_matrix'], dtype=float)
-        if matrix.size:
-            first = np.argmax(matrix > 0, axis=1) - onset
-            medical_total = len(first)
-            medical_early = int((first < 4).sum())
-            medical_late = int((first >= 8).sum())
-    out['medical_early'] = medical_early
-    out['medical_late'] = medical_late
-    out['medical_total'] = medical_total
+    # B103: one function for both objectives, so they stay bit-identical.
+    out['medical_early'], out['medical_late'], out['medical_total'] = fo.medical_timing_counts(
+        course, contact)
+    out['first_visit'] = (course.get('first_visit_after_onset')
+                          if course.get('hospital_visits_on') else None)
 
     out['expected'] = contact.get('expected_outcomes')
     out['community'] = len(contact['municipality_effective_contacts'] or [])
@@ -296,6 +290,7 @@ def reduce_outcomes(scalars):
     if medical_total:
         measured['medical_late_share'] = sum(s['medical_late'] for s in scalars) / medical_total
         measured['medical_early_share'] = sum(s['medical_early'] for s in scalars) / medical_total
+    measured.update(fo.first_visit_measures([s.get('first_visit') for s in scalars]))
     # B76: as measure_outcomes, the layer's candidate count over the index cases.
     measured['health_care_contacts_per_index'] = sum(
         s['candidate_health_care'] for s in scalars) / n
