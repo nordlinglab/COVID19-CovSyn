@@ -271,7 +271,8 @@ def compute_checks(runs: list, first_runs: list, permutations: bool = True) -> l
     # Imported, not copied (lesson 5): checks of a charged quantity use the objective's bands.
     # Imported here, at the top, because a function-level import makes the name local to the
     # whole function, and B25 below is the first check to read it.
-    from covsyn.calibration.firefly_optimizer import OUTCOME_TARGETS
+    from covsyn.calibration.firefly_optimizer import (OUTCOME_TARGETS, first_visit_measures,
+                                                     medical_timing_counts)
     course = [c for r in runs for c in r['course']]
     contact = [c for r in runs for c in r['contact']]
     social = [s for r in runs for s in r['social']]
@@ -590,7 +591,9 @@ def compute_checks(runs: list, first_runs: list, permutations: bool = True) -> l
           note='Taiwan first wave: confirmation - earliest infection date, mean 12.9 d (n=33), '
                'bootstrap 95% of the mean; recompute_taiwan_targets.py')
     routes = [c.get('isolation_route') for c in course]
-    for route in ('symptom', 'traced', 'untraced', 'critical'):  # 'critical': B52
+    # 'critical': B52; 'visit': B103, listed only under it so older reports keep their lines.
+    visit_route = ('visit',) if any(c.get('hospital_visits_on') for c in course) else ()
+    for route in ('symptom', 'traced', 'untraced', 'critical', *visit_route):
         check('B26', f'isolation route: {route}', 100 * routes.count(route) / len(routes), None, '%')
 
     # share of contacts that happen before onset (Cheng: 27.5%)
@@ -608,11 +611,15 @@ def compute_checks(runs: list, first_runs: list, permutations: bool = True) -> l
             totalc += len(first)
             before += int((first < 0).sum())
             after8 += int((first >= 8).sum())
-            if L == 'health_care':
+            if L == 'health_care' and not k.get('hospital_visits_on'):
                 med_total += len(first)
                 med_before += int((first < 0).sum())
                 med_after8 += int((first >= 8).sum())
                 med_early += int((first < 4).sum())
+        if k.get('hospital_visits_on'):
+            # B103: recorded as Cheng recorded them, the same function as the objective.
+            early, late, total = medical_timing_counts(k, c)
+            med_early, med_after8, med_total = med_early + early, med_after8 + late, med_total + total
     # B56 (E84): informational. Cheng's 27.5% reflects how the tracing recorded contacts (only
     # 66% of his household contacts start before onset), not when contacts really began.
     check('B26', 'contacts starting before symptom onset', 100 * before / max(totalc, 1), None, '%',
@@ -627,6 +634,17 @@ def compute_checks(runs: list, first_runs: list, permutations: bool = True) -> l
     check('B23', 'health care contacts starting before day 4',
           100 * med_early / max(med_total, 1), (40.0, 70.0), '%',
           note='Cheng 2020 medical: 33.9% before onset + 21.5% on days 0-3 = 55.4%')
+    # B103: onset to the first health care visit, Taiwan n = 51 (the objective's two targets).
+    visits = first_visit_measures([k.get('first_visit_after_onset') for k in index_course
+                                   if k.get('hospital_visits_on')])
+    if visits:
+        check('B103', 'onset to first health care visit, mean', visits['onset_to_first_visit_mean'],
+              OUTCOME_TARGETS['onset_to_first_visit_mean'][:2], 'days',
+              note='Taiwan case narratives, n = 51: 2.04 days, bootstrap 95% of the mean')
+        check('B103', 'first health care visit within 3 days of onset',
+              100 * visits['first_visit_within_3_days'],
+              tuple(100 * x for x in OUTCOME_TARGETS['first_visit_within_3_days'][:2]), '%',
+              note='Taiwan case narratives, n = 51: 72.5%, bootstrap 95%')
     # B76: the objective's floor on every candidate health care contact per index case (E61),
     # and the same contacts inside Jian's tracing window as information.
     check('B76', 'health care contacts per index case',

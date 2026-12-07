@@ -232,3 +232,23 @@ def test_a_208_long_warm_start_is_padded_with_the_visit_seeds():
     padded = pad_pre_b54_vector(np.zeros(208), seed)
     assert padded.size == 212
     assert np.array_equal(padded[208:], seed[208:])
+
+
+def test_with_visits_contacts_after_confirmation_are_not_recorded():
+    """Cheng's investigation ends at confirmation, so hospital days after it do not count."""
+    from covsyn.calibration.cheng_recording import MATRIX
+
+    contact = {key: np.zeros((0, 12), dtype=bool) for key in MATRIX.values()}
+    hc = np.zeros((3, 12), dtype=bool)
+    hc[0, 3], hc[1, 5], hc[2, 11] = True, True, True  # onset day 3, confirmed day 6
+    contact[MATRIX["health_care"]] = hc
+    course = {
+        "incubation_period": 3.0,
+        "positive_test_date": 6.0,
+        "infection_day": 0.0,
+        "hospital_visits_on": True,
+    }
+    early, late, total = fo.medical_timing_counts(course, contact)
+    assert total == pytest.approx(2.0)
+    assert early == pytest.approx(2.0)
+    assert late == 0.0
