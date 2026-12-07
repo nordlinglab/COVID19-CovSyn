@@ -26,7 +26,7 @@ from covsyn.calibration import initial_population as ip
 from covsyn.calibration import parameter_space
 from tests.conftest import REPO_ROOT
 
-COMMITTED = REPO_ROOT / "variable" / "initial_population_v1.npz"
+COMMITTED = REPO_ROOT / "variable" / "initial_population_v2.npz"  # B103
 
 
 @pytest.fixture(scope="module")

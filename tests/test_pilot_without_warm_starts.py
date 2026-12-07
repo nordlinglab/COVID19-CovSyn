@@ -35,8 +35,8 @@ def _space():
 def test_without_warm_starts_the_rows_are_the_literature_then_the_hypercube():
     """Row 0, then rows 1 + len(WARM_STARTS) onwards."""
     lower, upper = _space()
-    rows = ip.load(ip.population_path(1), 24, lower, upper, without_warm_starts=True)
-    with np.load(ip.population_path(1)) as saved:
+    rows = ip.load(ip.population_path(ip.CURRENT_VERSION), 24, lower, upper, without_warm_starts=True)
+    with np.load(ip.population_path(ip.CURRENT_VERSION)) as saved:
         everything = saved["normalized"]
     skip = 1 + len(ip.WARM_STARTS)
     np.testing.assert_array_equal(rows, np.vstack([everything[:1], everything[skip:skip + 23]]))
@@ -45,18 +45,18 @@ def test_without_warm_starts_the_rows_are_the_literature_then_the_hypercube():
 def test_with_warm_starts_the_rows_are_unchanged():
     """The default still takes the first n rows."""
     lower, upper = _space()
-    with np.load(ip.population_path(1)) as saved:
+    with np.load(ip.population_path(ip.CURRENT_VERSION)) as saved:
         first = saved["normalized"][:24]
-    np.testing.assert_array_equal(ip.load(ip.population_path(1), 24, lower, upper), first)
+    np.testing.assert_array_equal(ip.load(ip.population_path(ip.CURRENT_VERSION), 24, lower, upper), first)
 
 
 def test_without_warm_starts_fewer_fireflies_fit():
     """N_MAX - len(WARM_STARTS) rows are left; one more is refused."""
     lower, upper = _space()
     most = ip.N_MAX - len(ip.WARM_STARTS)
-    assert len(ip.load(ip.population_path(1), most, lower, upper, without_warm_starts=True)) == most
+    assert len(ip.load(ip.population_path(ip.CURRENT_VERSION), most, lower, upper, without_warm_starts=True)) == most
     with pytest.raises(ip.RunSizeOutOfRange, match="without the warm starts"):
-        ip.load(ip.population_path(1), most + 1, lower, upper, without_warm_starts=True)
+        ip.load(ip.population_path(ip.CURRENT_VERSION), most + 1, lower, upper, without_warm_starts=True)
 
 
 def test_a_pilot_run_can_start_without_the_warm_starts(started):  # noqa: F811
@@ -98,7 +98,7 @@ def test_a_resume_refuses_the_flag(monkeypatch, tmp_path):
 def test_the_rows_left_out_are_the_file_s_own_warm_starts(tmp_path, monkeypatch):
     """A file made with one warm start drops one row, whatever WARM_STARTS says now."""
     lower, upper = _space()
-    with np.load(ip.population_path(1)) as saved:
+    with np.load(ip.population_path(ip.CURRENT_VERSION)) as saved:
         rows = saved["normalized"]
     path = tmp_path / "initial_population_v9.npz"
     np.savez(path, normalized=rows, lower=lower, upper=upper, warm_starts=np.array(["a.txt"]),

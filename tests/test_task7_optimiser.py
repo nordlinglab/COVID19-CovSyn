@@ -23,7 +23,7 @@ from covsyn.runtime import runs
 from tests import firefly_standins as standins
 from tests.conftest import REPO_ROOT
 
-POPULATION = REPO_ROOT / "variable" / "initial_population_v1.npz"
+POPULATION = REPO_ROOT / "variable" / "initial_population_v2.npz"  # B103
 
 
 class _Started(Exception):
@@ -57,7 +57,7 @@ def test_a_run_starts_from_the_first_rows_of_the_population(started):
     with np.load(POPULATION) as saved:
         np.testing.assert_array_equal(seen["initial_population"], saved["normalized"][:3])
         sha = str(saved["sha256"])
-    assert seen["engine"].run_settings["initial_population"] == {"version": 1, "sha256": sha}
+    assert seen["engine"].run_settings["initial_population"] == {"version": 2, "sha256": sha}
 
 
 def test_the_optimizer_records_metadata_without_reopening_the_file(started, monkeypatch):
@@ -73,7 +73,7 @@ def test_the_optimizer_records_metadata_without_reopening_the_file(started, monk
     assert not hasattr(fo.initial_population, "describe")
     seen = started("--mode", "test")
     assert len(opened) == 1
-    assert seen["engine"].run_settings["initial_population"]["version"] == 1
+    assert seen["engine"].run_settings["initial_population"]["version"] == 2
 
 
 def test_the_warm_start_option_is_refused(monkeypatch, tmp_path):
@@ -104,10 +104,10 @@ def test_other_bounds_stop_the_run_before_it_is_claimed(monkeypatch, tmp_path):
 def test_firefly_starts_from_the_rows_it_is_given(tmp_path, monkeypatch):
     """The initial checkpoint holds the given rows, scaled to the bounds."""
     monkeypatch.setattr(fo, "result_path", tmp_path, raising=False)
-    lb, ub = np.full(208, 0.5), np.full(208, 2.5)
+    lb, ub = np.full(212, 0.5), np.full(212, 2.5)
     rows = ip.load(POPULATION, 4, *_bounds())
     engine = fo.Firefly(pop_size=4, alpha_0=1, betamin=1, gamma=0.03, seed=3)
-    engine.firefly(function=standins.objective, dim=208, lb=lb, ub=ub,
+    engine.firefly(function=standins.objective, dim=212, lb=lb, ub=ub,
                    demographic_parameters=None, max_generations=1, max_workers=2,
                    Cheng_contact_array=None, Cheng_attack_rate=None, norm_weights=None,
                    initial_population=rows)  # fmt: skip

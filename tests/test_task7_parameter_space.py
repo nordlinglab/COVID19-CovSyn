@@ -32,7 +32,7 @@ def test_the_bounds_are_the_contact_bounds_then_the_course_bounds():
     space = parameter_space.load()
     np.testing.assert_array_equal(space.lower, lower)
     np.testing.assert_array_equal(space.upper, upper)
-    assert space.lower.shape == (208,) and np.all(space.lower <= space.upper)
+    assert space.lower.shape == (212,) and np.all(space.lower <= space.upper)
 
 
 def test_the_literature_vector_is_the_middle_then_the_documented_values():

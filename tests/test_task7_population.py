@@ -37,9 +37,9 @@ def space():
 
 @pytest.fixture(scope="module")
 def written(tmp_path_factory, space):
-    """A version 1 population written into a fresh directory, and its path."""
+    """The current version (B103: 2) written into a fresh directory, and its path."""
     out = tmp_path_factory.mktemp("variable")
-    return ip.main(["--version", "1", "--out-dir", str(out)])
+    return ip.main(["--version", str(ip.CURRENT_VERSION), "--out-dir", str(out)])
 
 
 def _normalised(vector, space):
@@ -50,19 +50,19 @@ def _normalised(vector, space):
 
 def test_the_file_is_named_by_its_version(written):
     """initial_population_vN.npz, N the version."""
-    assert written.name == "initial_population_v1.npz"
+    assert written.name == "initial_population_v2.npz"
 
 
 def test_the_population_holds_256_rows_in_the_unit_box(written, space):
     """n_max = 256 rows of normalised coordinates, with the bounds and the dimension."""
     with np.load(written) as saved:
         rows = saved["normalized"]
-        assert rows.shape == (ip.N_MAX, len(space.lower)) == (256, 208)
+        assert rows.shape == (ip.N_MAX, len(space.lower)) == (256, 212)
         assert rows.min() >= 0 and rows.max() <= 1
         np.testing.assert_array_equal(saved["lower"], space.lower)
         np.testing.assert_array_equal(saved["upper"], space.upper)
-        assert int(saved["dimension"]) == 208 and int(saved["version"]) == 1
-        assert "covsyn-initial-population --version 1" in str(saved["command"])
+        assert int(saved["dimension"]) == 212 and int(saved["version"]) == 2
+        assert "covsyn-initial-population --version 2" in str(saved["command"])
 
 
 def test_row_0_is_the_literature_vector_and_then_the_warm_starts(written, space):
@@ -99,7 +99,7 @@ def test_the_sha256_covers_the_rows_and_bounds(written):
 
 def test_making_it_again_gives_the_same_population(written, tmp_path):
     """The generator is deterministic, so a version can be checked against it."""
-    again = ip.main(["--version", "1", "--out-dir", str(tmp_path)])
+    again = ip.main(["--version", str(ip.CURRENT_VERSION), "--out-dir", str(tmp_path)])
     with np.load(written) as a, np.load(again) as b:
         assert str(a["sha256"]) == str(b["sha256"])
         np.testing.assert_array_equal(a["normalized"], b["normalized"])
@@ -109,7 +109,7 @@ def test_an_existing_version_is_never_overwritten(written):
     """A new population gets a new version."""
     before = written.read_bytes()
     with pytest.raises(SystemExit, match="exists"):
-        ip.main(["--version", "1", "--out-dir", str(written.parent)])
+        ip.main(["--version", str(ip.CURRENT_VERSION), "--out-dir", str(written.parent)])
     assert written.read_bytes() == before
 
 
@@ -291,9 +291,9 @@ def test_a_changed_population_is_refused(written, space, tmp_path):
         ip.load(changed, 3, space.lower, space.upper)
 
 
-def test_version_1_is_committed_and_matches_the_generator(written):
-    """Item 2: the committed file is the one the generator makes."""
-    committed = REPO_ROOT / "variable" / "initial_population_v1.npz"
+def test_the_current_version_is_committed_and_matches_the_generator(written):
+    """Item 2: the committed file is the one the generator makes (v1 stays for runs before B103)."""
+    committed = REPO_ROOT / "variable" / "initial_population_v2.npz"
     with np.load(committed) as a, np.load(written) as b:
         assert str(a["sha256"]) == str(b["sha256"])
 
