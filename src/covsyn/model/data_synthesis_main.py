@@ -46,6 +46,7 @@ ADMISSIONS_FILE = './variable/taiwan_first_wave_admissions.csv'
 # B101: second entropy word of the stream of the replaced post-onset days of ICU cases.
 ICU_INFECTIOUS_STREAM = 101
 HOSPITAL_VISIT_STREAM = 208  # B103
+HOSPITAL_WARD_STREAM = 213  # B105
 # B78 C: q calibrated under A2 with run 19 candidate 60, 400 runs (2026-11-02): with q = 1 the
 # 118 imported community seeds of the 2020-04-12 scenario infect 36.2 people, q = 0.294 gives
 # 12.1 (data 12). Recalibrate when the vector or the isolation changes.
@@ -537,6 +538,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
     # B103: the visits come from their own stream too, so the other draws stay as before.
     visit_rng = (np.random.default_rng([int(seed), HOSPITAL_VISIT_STREAM])
                  if hospital_visits is not None else None)
+    ward_rng = (np.random.default_rng([int(seed), HOSPITAL_WARD_STREAM])
+                if hospital_visits is not None else None)  # B105, used only when P[213] = 1
     ward_rules = {}  # B99: filled under hospital_contacts
     if hospital_contacts is not None and seed_course != 'observed':
         raise ValueError("hospital_contacts needs seed_course='observed'")
@@ -831,7 +834,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                                                                      icu_infectious=icu_infectious,
                                                                      severe_rng=severe_rng,
                                                                      hospital_visits=hospital_visits,
-                                                                     visit_rng=visit_rng)
+                                                                     visit_rng=visit_rng,
+                                                                     ward_rng=ward_rng)
                 # print('Infection day: ', infection_day)
                 course_of_disease_data.draw_course_of_disease()
                 if seed_case is not None:

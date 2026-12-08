@@ -199,9 +199,35 @@ def hospital_visit_day_weight(P: Sequence[float]) -> float | None:
     return weight
 
 
+# B105 (2026-12-08): the health care contacts first met in hospital (from the isolation day) are
+# met again on each following day with P[22] until the first day without contact, as the
+# original curve did for every health care contact (Task 10 r1: 5.55 days per contact). B103
+# met each contact on one day, cutting the exposure while infectious and before isolation by
+# about 70% (0.94 -> 0.29 contact-days per index case); the setting check of 2026-12-08 found
+# it. Outpatient visits keep one-day contacts (a clinic's staff and patients are not met again
+# the next day); a stay in hospital before confirmation is not modelled (OpenAI review of
+# 2026-12-08). P[213] = 1 turns it on, fixed; shorter vectors keep B104.
+HOSPITAL_WARD_REPEAT_INDEX = 213
+
+
+def hospital_ward_repeats_on(P: Sequence[float]) -> bool:
+    """Whether the hospital contacts recur (B105): P[213] == 1; False for a shorter vector.
+
+    Raises:
+        ValueError: P[213] is neither 0 nor 1.
+    """
+    if len(P) <= HOSPITAL_WARD_REPEAT_INDEX:
+        return False
+    value = float(P[HOSPITAL_WARD_REPEAT_INDEX])
+    if value not in (0.0, 1.0):
+        raise ValueError(f'hospital ward repeat switch {value} must be 0 or 1')
+    return value == 1.0
+
+
 def assign_health_care_days(contacts: int, visit_days: Sequence[int], isolation: int,
                             window_end: int, rng: np.random.Generator,
-                            visit_weight: float | None = None) -> np.ndarray:
+                            visit_weight: float | None = None, repeat_p: float | None = None,
+                            repeat_rng: np.random.Generator | None = None) -> np.ndarray:
     """Meet each health care contact on one health care day (B103).
 
     The health care days are the visits before isolation, the isolation day (the case is
@@ -225,6 +251,16 @@ def assign_health_care_days(contacts: int, visit_days: Sequence[int], isolation:
         weights = np.array([visit_weight if d <= isolation else 1.0 for d in days])
         chosen = rng.choice(days, size=int(contacts), p=weights / weights.sum())
     matrix[np.arange(int(contacts)), chosen] = True
+    if repeat_p is not None:  # B105: hospital contacts recur with P[22], from repeat_rng
+        if repeat_rng is None:
+            raise ValueError('hospital ward repeats need their own repeat_rng')
+        for row, first in enumerate(chosen):
+            if first < isolation:
+                continue
+            day = int(first) + 1
+            while day < width and repeat_rng.random() < repeat_p:
+                matrix[row, day] = True
+                day += 1
     return matrix
 
 
@@ -744,7 +780,8 @@ class Draw_course_of_disease_data:
                  natural_immunity_rate, transition_p, age=np.nan, source_confirmed_day=np.nan, age_p=None,
                  tracing_delay=TRACING_DELAY_MEAN,
                  onset_to_isolation_sample=None, observed_course=None,
-                 icu_infectious='model', severe_rng=None, hospital_visits=None, visit_rng=None):
+                 icu_infectious='model', severe_rng=None, hospital_visits=None, visit_rng=None,
+                 ward_rng=None):
         self.infection_day = infection_day
         # B103: (v_o, v_s, q_o, q_s) of hospital_visit_parameters, or None for the model before
         # B103. The visits use their own stream (visit_rng) so the case's other draws are the
@@ -753,6 +790,7 @@ class Draw_course_of_disease_data:
             raise ValueError('hospital_visits needs its own visit_rng')
         self.hospital_visits = hospital_visits
         self.visit_rng = visit_rng
+        self.ward_rng = ward_rng  # B105: the repeats of the hospital contacts
         self.visit_days = []
         self.first_visit_after_onset = np.nan
         # B101: 'shedding' replaces the post-onset infectious days of an ICU case, drawn from
@@ -1822,7 +1860,9 @@ class Draw_contact_data:
             self.health_care_contacts_matrix = assign_health_care_days(
                 np.random.binomial(n=social_size, p=contact_p), course.visit_days,
                 course.monitor_isolation_period, self.layer_windows['health_care'],
-                course.visit_rng, visit_weight=hospital_visit_day_weight(P))
+                course.visit_rng, visit_weight=hospital_visit_day_weight(P),
+                **({'repeat_p': P[22], 'repeat_rng': course.ward_rng}
+                   if hospital_ward_repeats_on(P) else {}))
 
         # Municipality (community)
         contact_p, contact_previous_day_p, healthy_p, symptom_p = P[28], P[29], P[30], P[31]
