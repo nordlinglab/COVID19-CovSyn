@@ -145,3 +145,41 @@ def test_the_clipped_count_is_saved_only_under_measures(demographic_parameters):
     on = _first_wave(2, demographic_parameters, measures_early=1.92)[3]
     assert all("measures_clipped" not in k for k in off)
     assert all(isinstance(k["measures_clipped"], int) for k in on)
+
+
+def test_the_first_wave_main_scenario_bundles_b98_and_b106():
+    """The thesis first-wave main scenario bundles B98 and B106; run_covid's defaults stay.
+
+    Recorded course, isolation at confirmation, measures 1.92 and the imported factor
+    calibrated under them.
+    """
+    import inspect
+
+    from covsyn.model.data_synthesis_main import FIRST_WAVE_MAIN, run_covid
+
+    assert FIRST_WAVE_MAIN == {
+        "seed_course": "observed",
+        "observed_isolation": "confirmed",
+        "measures_early": 1.92,
+        "imported_factor": 0.0796,
+    }
+    defaults = inspect.signature(run_covid).parameters
+    assert defaults["seed_course"].default == "model"
+    assert defaults["measures_early"].default is None
+
+
+def test_the_cli_flag_applies_the_main_scenario():
+    """--first_wave_main sets the four options; without it they keep their defaults."""
+    from covsyn.model.data_synthesis_main import FIRST_WAVE_MAIN, first_wave_options
+
+    base = {
+        "seed_course": "model",
+        "observed_isolation": "icu",
+        "measures_early": None,
+        "imported_factor": 0.107,
+        "seed_file": None,
+    }
+    assert first_wave_options(dict(base), False) == base
+    applied = first_wave_options(dict(base), True)
+    assert {k: applied[k] for k in FIRST_WAVE_MAIN} == FIRST_WAVE_MAIN
+    assert applied["seed_file"] is None

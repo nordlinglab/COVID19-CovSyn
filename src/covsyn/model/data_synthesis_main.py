@@ -71,6 +71,16 @@ IMPORTED_FACTOR = 0.107
 # factor can hold. The breach probability is NOT split: its five events are 2 of the 44 seeds
 # quarantined before 2020-03-19 and 3 of the 78 after, which cannot tell the two periods apart.
 BORDER_CONTROL_DATE = '2020-02-07'
+# The thesis's first-wave main scenario (user, 2026-12-09, from the professor's 2026-12-07
+# requests): the recorded local unknown seeds go through their recorded course to ICU and the
+# three deaths, isolated at confirmation (B98, as in the B99-B106 comparisons), and transmission
+# follows the 2020 population measures with the central factor 1.92 (B106). The imported factor
+# is recalibrated under these settings with calibrate_imported_factor.py's method (n24-r1, 800
+# runs, seeds from 710000: q = 0 -> 8.98, 0.107 -> 13.04, 0.0796 -> 11.95 against 12). run_covid's
+# own defaults are unchanged, so the objective, the checklist and the pipeline reproduce; the
+# scenario is applied with --first_wave_main or first_wave_options().
+FIRST_WAVE_MAIN = {'seed_course': 'observed', 'observed_isolation': 'confirmed',
+                   'measures_early': 1.92, 'imported_factor': 0.0796}
 # Onset to confirmation (days: cases) of the 210 imported cases of the first wave (to
 # 2020-04-12) found in the community or in home quarantine with an onset date; mean 6.0, median
 # 5 (Taiwan case data, figshare_taiwan_covid.xlsx). Airport cases are left out: they are
@@ -81,6 +91,19 @@ IMPORTED_ONSET_TO_CONFIRMATION = {1: 2, 2: 25, 3: 41, 4: 30, 5: 29, 6: 17, 7: 15
 # B69: the social-data attribute holding the other members of each shared group.
 SHARED_GROUP_SIZE = {'household': 'household_size', 'school': 'school_class_size',
                      'workplace': 'work_group_size'}
+
+
+def first_wave_options(options, main):
+    """The run options with the first-wave main scenario applied when main is true.
+
+    Args:
+        options: run_covid keyword options built from the command line.
+        main: Whether --first_wave_main was given.
+
+    Returns:
+        options, with FIRST_WAVE_MAIN's values over it under main.
+    """
+    return {**options, **FIRST_WAVE_MAIN} if main else options
 
 
 def imported_factor_for(arrival_date, factor):
@@ -1142,6 +1165,10 @@ def main() -> None:
     parser.add_argument('--severe_infectious', action='store_true',
                         help='with --seed_course observed: recorded ICU seeds stay infectious as '
                              'long as hospitalised patients shed virus (B100)')
+    parser.add_argument('--first_wave_main', action='store_true',
+                        help='first-wave modes: the thesis main scenario, FIRST_WAVE_MAIN (B98 '
+                             'recorded seed course with isolation at confirmation, B106 measures '
+                             '1.92, its imported factor); overrides those four options')
     parser.add_argument('--measures_early', type=float, default=None,
                         help='first-wave modes: factor on transmission before the 2020 population '
                              'measures, falling to --measures_late by 2020-02-21 (B106)')
@@ -1182,6 +1209,9 @@ def main() -> None:
                'measures_early': args.measures_early, 'measures_late': args.measures_late,
                'post_isolation_protection': args.post_isolation_protection,
                'icu_infectious': args.icu_infectious}
+    if args.first_wave_main and mode not in FIRST_WAVE_SEED_FILES:
+        parser.error('--first_wave_main needs a first-wave mode')
+    options = first_wave_options(options, args.first_wave_main)
     if contact_weight != 1.0 and mode != 'spread_Taiwan_weight':
         raise SystemExit('--contact_weight applies to spread_Taiwan_weight only')
     result_path = Path(args.result_path)
