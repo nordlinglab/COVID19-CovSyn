@@ -176,8 +176,32 @@ def hospital_visit_parameters(P: Sequence[float]) -> tuple[float, float, float, 
     return values
 
 
+# B104 (2026-12-08): the weight of a visit day, and of the isolation day, relative to a hospital
+# day after isolation when a health care contact's day is drawn. B103's equal weights put most
+# contacts on the ~15 hospital days, past the infectious period, and almost halved the contacts
+# met while infectious and before isolation (3,000 index cases, B103 r1: 0.55 -> 0.31 per case).
+# Fixed, not calibrated (OpenAI review of 2026-12-08); appended so the B103 vectors keep their
+# equal weights.
+HOSPITAL_VISIT_WEIGHT_INDEX = 212
+
+
+def hospital_visit_day_weight(P: Sequence[float]) -> float | None:
+    """Read the visit-day weight P[212] (B104), or None for a vector that ends before it.
+
+    Raises:
+        ValueError: The weight is not finite and positive.
+    """
+    if len(P) <= HOSPITAL_VISIT_WEIGHT_INDEX:
+        return None
+    weight = float(P[HOSPITAL_VISIT_WEIGHT_INDEX])
+    if not np.isfinite(weight) or weight <= 0.0:
+        raise ValueError(f'hospital visit day weight {weight} must be finite and positive')
+    return weight
+
+
 def assign_health_care_days(contacts: int, visit_days: Sequence[int], isolation: int,
-                            window_end: int, rng: np.random.Generator) -> np.ndarray:
+                            window_end: int, rng: np.random.Generator,
+                            visit_weight: float | None = None) -> np.ndarray:
     """Meet each health care contact on one health care day (B103).
 
     The health care days are the visits before isolation, the isolation day (the case is
@@ -195,7 +219,12 @@ def assign_health_care_days(contacts: int, visit_days: Sequence[int], isolation:
     if contacts <= 0 or not days:
         return np.zeros((0, width), dtype=bool)
     matrix = np.zeros((int(contacts), width), dtype=bool)
-    matrix[np.arange(int(contacts)), rng.choice(days, size=int(contacts))] = True
+    if visit_weight is None:  # B103
+        chosen = rng.choice(days, size=int(contacts))
+    else:  # B104: visits before isolation and the isolation day weigh visit_weight
+        weights = np.array([visit_weight if d <= isolation else 1.0 for d in days])
+        chosen = rng.choice(days, size=int(contacts), p=weights / weights.sum())
+    matrix[np.arange(int(contacts)), chosen] = True
     return matrix
 
 
@@ -1793,7 +1822,7 @@ class Draw_contact_data:
             self.health_care_contacts_matrix = assign_health_care_days(
                 np.random.binomial(n=social_size, p=contact_p), course.visit_days,
                 course.monitor_isolation_period, self.layer_windows['health_care'],
-                course.visit_rng)
+                course.visit_rng, visit_weight=hospital_visit_day_weight(P))
 
         # Municipality (community)
         contact_p, contact_previous_day_p, healthy_p, symptom_p = P[28], P[29], P[30], P[31]
