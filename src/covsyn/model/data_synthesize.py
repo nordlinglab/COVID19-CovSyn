@@ -1343,7 +1343,8 @@ class Draw_contact_data:
                  age_risk_ratios, age_p, layer_age_p=None, community_dispersion=None,
                  community_event=None, community_exponent=None, seed_rule=None,
                  group_infected=None, work_calendar=None, school_calendar=None,
-                 hospital_rule=None):
+                 hospital_rule=None, measures=None,
+                 post_isolation_protection=HEALTH_CARE_POST_ISOLATION_PROTECTION):
         # B66: {'arrival_day', 'status'} for a seed case of the Taiwan first wave, else None.
         self.seed_rule = seed_rule
         # B99: {'admission', 'confirmed', 'rate'} for a first-wave seed in hospital before its
@@ -1351,6 +1352,11 @@ class Draw_contact_data:
         self.hospital_rule = hospital_rule
         # B75: work_calendar.WorkCalendar of the run, or None for a case at work every day.
         self.work_calendar = work_calendar
+        # B106: measures.MeasuresTimeline of a first-wave run, or None for no measures factor.
+        self.measures = measures
+        # B106: factor on the health care infections after the isolation day (B23's 0.25).
+        self.post_isolation_protection = float(post_isolation_protection)
+        self.measures_clipped = 0
         # B77: school_calendar.SchoolCalendar of the run, or None for school open every day.
         self.school_calendar = school_calendar
         # B69: {layer: members of the case's shared group already infected, itself excluded}.
@@ -1968,7 +1974,8 @@ class Draw_contact_data:
                 adjusted_attack_rate = adjusted_attack_rate[0:end_day+1]
 
             if layer == 'health_care' and end_day > isolation:
-                adjusted_attack_rate[isolation+1:] *= HEALTH_CARE_POST_ISOLATION_PROTECTION
+                adjusted_attack_rate[isolation+1:] *= getattr(
+                    self, 'post_isolation_protection', HEALTH_CARE_POST_ISOLATION_PROTECTION)
 
             profiles[layer] = adjusted_attack_rate * self.infectiousness_multiplier
 
@@ -2202,6 +2209,24 @@ class Draw_contact_data:
         matrix[:, ~self.school_calendar.open_days(infection_day, matrix.shape[1])] = False
         self.school_class_contacts_matrix = matrix[matrix.any(axis=1)]
 
+    def apply_measures(self, profiles):
+        """Scale the daily attack rates up to the isolation day by the measures factor (B106).
+
+        The factor goes by the calendar date of each contact day; the days after isolation (the
+        health care contacts of B23) keep their own protection. measures_clipped counts the
+        scaled daily rates above 1, which the infection draw treats as certain infection.
+        """
+        infection_day = int(round(float(self.course_of_disease_data_object.infection_day)))
+        isolation = int(self.course_of_disease_data_object.monitor_isolation_period)
+        scaled = {}
+        for layer, rate in profiles.items():
+            rate = np.array(rate, dtype=float)
+            n = min(len(rate), isolation + 1)
+            rate[:n] *= self.measures.factors(infection_day, n)
+            self.measures_clipped += int((rate > 1.0).sum())
+            scaled[layer] = rate
+        return scaled
+
     def draw_contact_data(self, P):
         self.draw_contacts_each_day(P)
         if self.work_calendar is not None:
@@ -2233,6 +2258,8 @@ class Draw_contact_data:
                         factor[layer][max(int(recall), 0):] = self.seed_rule['breach']
                 attack_rate_profiles = {layer: rate * factor[layer]
                                         for layer, rate in attack_rate_profiles.items()}
+        if self.measures is not None:
+            attack_rate_profiles = self.apply_measures(attack_rate_profiles)
         household_attack_rate = attack_rate_profiles['household']
         school_attack_rate = attack_rate_profiles['school']
         workplace_attack_rate = attack_rate_profiles['workplace']

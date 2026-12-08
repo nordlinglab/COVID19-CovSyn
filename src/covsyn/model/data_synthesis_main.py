@@ -12,6 +12,7 @@ from pathlib import Path
 from tqdm import tqdm
 from covsyn.model.data_synthesize import *
 from covsyn.model.school_calendar import SchoolCalendar
+from covsyn.model.measures import MeasuresTimeline
 from covsyn.calibration import seed_streams
 from covsyn.runtime import hardware
 from covsyn.model.work_calendar import WorkCalendar, first_wave_day_zero, weekday_calendar
@@ -340,6 +341,9 @@ def get_saveable_data(data, data_type):
                 data.municipality_event_expected_contacts)
             data_dict['municipality_event_expected_infections'] = getattr(
                 data, 'municipality_event_expected_infections', None)
+        # B106: only present under the measures factor, so other output keeps its keys.
+        if getattr(data, 'measures', None) is not None:
+            data_dict['measures_clipped'] = data.measures_clipped
         # B75: only present when the run has a work calendar, so older output keeps its keys.
         if getattr(data, 'workplace_at_work', None) is not None:
             data_dict['workplace_at_work'] = data.workplace_at_work
@@ -405,6 +409,7 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
               imported_isolation='imported_delay', imported_factor=IMPORTED_FACTOR, seed_file=None,
               stage_times=None, source_age=None, source_profiles=None, seed_course='model',
               observed_isolation='icu', hospital_contacts=None, severe_infectious=False,
+              measures_early=None, measures_late=1.0, post_isolation_protection=None,
               icu_infectious='model'):
     """Simulate one Monte-Carlo run of the given mode.
 
@@ -445,6 +450,12 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
             stays infectious as long as hospitalised patients shed infectious virus (B100).
         icu_infectious: B101, covsyn.model.scenario's model setting for every drawn course
             ('model', or 'shedding'); a seed with a recorded course (B98) keeps its own.
+        measures_early: B106, first-wave modes: the factor on transmission before the
+            population measures of 2020 (measures.MeasuresTimeline); None, the default, applies
+            no measures factor.
+        measures_late: B106: the factor once the measures were in place (1 in the main variant).
+        post_isolation_protection: B106: the factor on health care infections after the
+            isolation day; None keeps HEALTH_CARE_POST_ISOLATION_PROTECTION (B23).
 
     Returns:
         The demographic, social, course-of-disease and contact data of every case.
@@ -680,6 +691,17 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
         school_days = None
     else:
         school_days = SchoolCalendar(work_calendar.day_zero, dated=mode in FIRST_WAVE_SEED_FILES)
+    # B106: the population measures of 2020, first-wave modes only.
+    if measures_early is None:
+        measures = None
+    elif mode not in FIRST_WAVE_SEED_FILES:
+        raise ValueError(f'measures_early needs a first-wave mode, got {mode!r}')
+    else:
+        measures = MeasuresTimeline(first_wave_day_zero(seed_path), float(measures_early),
+                                    float(measures_late))
+    if post_isolation_protection is not None and not 0.0 <= post_isolation_protection <= 1.0:
+        raise ValueError(f'post_isolation_protection {post_isolation_protection} must lie in '
+                         f'[0, 1]')
     if source_profiles is not None and source_age is not None:
         raise ValueError('give source_age or source_profiles, not both: the profiles carry '
                          'the ages')
@@ -889,7 +911,12 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                                                  group_infected=group_infected,
                                                  work_calendar=work_calendar,
                                                  school_calendar=school_days,
-                                                 hospital_rule=ward_rule)
+                                                 hospital_rule=ward_rule,
+                                                 measures=measures,
+                                                 post_isolation_protection=(
+                                                     HEALTH_CARE_POST_ISOLATION_PROTECTION
+                                                     if post_isolation_protection is None
+                                                     else post_isolation_protection))
 
                 _, population_size = contact_data.draw_contact_data(input_P)
                 for layer in SHARED_GROUP_LAYERS:  # B69: the new infections join the group
@@ -1115,6 +1142,14 @@ def main() -> None:
     parser.add_argument('--severe_infectious', action='store_true',
                         help='with --seed_course observed: recorded ICU seeds stay infectious as '
                              'long as hospitalised patients shed virus (B100)')
+    parser.add_argument('--measures_early', type=float, default=None,
+                        help='first-wave modes: factor on transmission before the 2020 population '
+                             'measures, falling to --measures_late by 2020-02-21 (B106)')
+    parser.add_argument('--measures_late', type=float, default=1.0,
+                        help='with --measures_early: factor once the measures were in place')
+    parser.add_argument('--post_isolation_protection', type=float, default=None,
+                        help='factor on health care infections after the isolation day (B23: '
+                             '0.25)')
     from covsyn.model.scenario import add_icu_infectious_argument
     add_icu_infectious_argument(parser)  # B101
     parser.add_argument('--seed_file', type=str, default=None,
@@ -1144,6 +1179,8 @@ def main() -> None:
                                      if args.hospital_contacts in (None, 'outside_only')
                                      else float(args.hospital_contacts)),
                'severe_infectious': args.severe_infectious,
+               'measures_early': args.measures_early, 'measures_late': args.measures_late,
+               'post_isolation_protection': args.post_isolation_protection,
                'icu_infectious': args.icu_infectious}
     if contact_weight != 1.0 and mode != 'spread_Taiwan_weight':
         raise SystemExit('--contact_weight applies to spread_Taiwan_weight only')
