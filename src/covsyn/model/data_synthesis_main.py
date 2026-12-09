@@ -18,7 +18,8 @@ from covsyn.runtime import hardware
 from covsyn.model.work_calendar import WorkCalendar, first_wave_day_zero, weekday_calendar
 from covsyn.model.data_synthesize import (community_event_parameters, community_power_law_exponent,
                                           tracing_delay_mean, work_group_parameters,
-                                          hospital_visit_parameters)
+                                          hospital_visit_parameters, tracing_source_day,
+                                          undetected_asymptomatic_mode)
 
 # B66: the two first-wave scenarios and their seed tables (build_first_wave_seeds). 'all' seeds every
 # imported case to 2020-04-12 with restrictions that grow over time; 'feb7' only the seeds before
@@ -315,6 +316,9 @@ def get_saveable_data(data, data_type):
             data_dict['visit_days'] = list(data.visit_days)
             data_dict['first_visit_after_onset'] = data.first_visit_after_onset
             data_dict['hospital_visits_on'] = True
+        # B108: only under the switch, so older records keep their keys.
+        if getattr(data, 'undetected_asymptomatic', None) is not None:
+            data_dict['detected'] = bool(data.detected)
     elif data_type == "contact":
         # Save contact data attributes
         data_dict = {
@@ -523,6 +527,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
     tracing_delay = tracing_delay_mean(input_P)
     # P[208..211] (B103): health care visits and detection at a visit; None for older vectors.
     hospital_visits = hospital_visit_parameters(input_P)
+    # P[214] (B108): asymptomatic infections no route finds stay undetected; None keeps B18.
+    undetected_asymptomatic = undetected_asymptomatic_mode(input_P)
     latent_period_gamma = {
         'latent_period_shape': input_P[37], 'latent_period_scale': input_P[38]}
     infectious_period_gamma = {
@@ -858,8 +864,9 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                 if np.isnan(source_case_id):
                     source_confirmed_day = np.nan
                 else:
-                    source_confirmed_day = course_of_disease_data_list[
-                        int(source_case_id) - 1]['positive_test_date']
+                    # B108: nobody is traced from an undetected case.
+                    source_confirmed_day = tracing_source_day(
+                        course_of_disease_data_list[int(source_case_id) - 1])
                 if seed_case is not None and np.isfinite(seed_case['source_confirmed_day']):
                     source_confirmed_day = seed_case['source_confirmed_day']
                 # B78 option A2: the onset-to-isolation delay of an imported seed from the data.
@@ -880,7 +887,8 @@ def run_covid(seed, input_P, demographic_parameters, save_file=False, result_pat
                                                                      severe_rng=severe_rng,
                                                                      hospital_visits=hospital_visits,
                                                                      visit_rng=visit_rng,
-                                                                     ward_rng=ward_rng)
+                                                                     ward_rng=ward_rng,
+                                                                     undetected_asymptomatic=undetected_asymptomatic)
                 # print('Infection day: ', infection_day)
                 course_of_disease_data.draw_course_of_disease()
                 if seed_case is not None:

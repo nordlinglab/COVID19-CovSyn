@@ -33,7 +33,7 @@ FIELDS = (
 )
 
 
-def course(seed, visits=None, asymptomatic_share=0.1, source_confirmed_day=np.nan):
+def course(seed, visits=None, asymptomatic_share=0.1, source_confirmed_day=np.nan, undetected=None):
     """A course drawn under fixed seeds, with or without the visit mechanism."""
     np.random.seed(seed)
     random.seed(seed)
@@ -79,6 +79,7 @@ def course(seed, visits=None, asymptomatic_share=0.1, source_confirmed_day=np.na
         source_confirmed_day=source_confirmed_day,
         hospital_visits=visits,
         visit_rng=None if visits is None else np.random.default_rng([seed, 208]),
+        undetected_asymptomatic=undetected,
     )
     c.draw_course_of_disease()
     return c

@@ -224,6 +224,50 @@ def hospital_ward_repeats_on(P: Sequence[float]) -> bool:
     return value == 1.0
 
 
+# B108 (2026-12-09, professor): "test adding people that are non-symptomatic and that only get
+# caught when they visit the hospital for some other reason". B18 found every infection; P[214]
+# switches to undetected asymptomatic infections: 1 keeps tracing and visits as routes, 2 finds an
+# asymptomatic case only at a visit. An undetected case keeps its isolation day at the end of its
+# infectious period (so it spreads as before), is not confirmed, and is not a tracing source.
+UNDETECTED_ASYMPTOMATIC_INDEX = 214
+UNDETECTED_ASYMPTOMATIC_MODES = {1.0: 'traced', 2.0: 'visit_only'}
+
+
+def undetected_asymptomatic_mode(P: Sequence[float]) -> str | None:
+    """Read the B108 switch P[214]: None (off, or a shorter vector), 'traced' or 'visit_only'.
+
+    Raises:
+        ValueError: P[214] is not 0, 1 or 2.
+    """
+    if len(P) <= UNDETECTED_ASYMPTOMATIC_INDEX:
+        return None
+    value = float(P[UNDETECTED_ASYMPTOMATIC_INDEX])
+    if value == 0.0:
+        return None
+    if value not in UNDETECTED_ASYMPTOMATIC_MODES:
+        raise ValueError(f'undetected asymptomatic switch {value} must be 0, 1 or 2')
+    return UNDETECTED_ASYMPTOMATIC_MODES[value]
+
+
+def tracing_source_day(source_course: dict) -> float:
+    """The confirmation day its contacts are traced from; NaN for an undetected case (B108)."""
+    if source_course.get('detected', True) is False:
+        return np.nan
+    return source_course['positive_test_date']
+
+
+def observed_runs(runs: list) -> list:
+    """The runs whose index case was confirmed (B108); older output is returned as it is.
+
+    Under the B108 switch an asymptomatic infection no route finds is never confirmed, so it
+    is not a case in Taiwan's or Cheng et al. (2020)'s data: the index-case checks keep only
+    the runs whose index case was found. A record without 'detected' predates the switch.
+    """
+    if not any('detected' in r['course'][0] for r in runs):
+        return runs
+    return [r for r in runs if r['course'][0].get('detected', True)]
+
+
 def assign_health_care_days(contacts: int, visit_days: Sequence[int], isolation: int,
                             window_end: int, rng: np.random.Generator,
                             visit_weight: float | None = None, repeat_p: float | None = None,
@@ -781,8 +825,13 @@ class Draw_course_of_disease_data:
                  tracing_delay=TRACING_DELAY_MEAN,
                  onset_to_isolation_sample=None, observed_course=None,
                  icu_infectious='model', severe_rng=None, hospital_visits=None, visit_rng=None,
-                 ward_rng=None):
+                 ward_rng=None, undetected_asymptomatic=None):
         self.infection_day = infection_day
+        # B108: None (B18, every infection found), 'traced' or 'visit_only'.
+        if undetected_asymptomatic not in (None, 'traced', 'visit_only'):
+            raise ValueError(f'undetected_asymptomatic {undetected_asymptomatic!r} is unknown')
+        self.undetected_asymptomatic = undetected_asymptomatic
+        self.detected = True
         # B103: (v_o, v_s, q_o, q_s) of hospital_visit_parameters, or None for the model before
         # B103. The visits use their own stream (visit_rng) so the case's other draws are the
         # same with and without them.
@@ -1235,10 +1284,15 @@ class Draw_course_of_disease_data:
             own_isolation = self.incubation_period + delay
 
         # --- isolation: own symptoms or contact tracing, whichever comes first (B26) ---
+        # B108 'visit_only': tracing does not find an asymptomatic case.
+        # The delay is drawn either way, so the case's later draws stay paired with mode 1.
+        traceable = not (asymptomatic and self.undetected_asymptomatic == 'visit_only')
         if np.isfinite(self.source_confirmed_day):
             traced_isolation = max(0, self.source_confirmed_day
                                    + np.random.poisson(self.tracing_delay)
                                    - self.infection_day)
+            if not traceable:
+                traced_isolation = np.inf
         else:
             traced_isolation = np.inf
 
@@ -1257,6 +1311,9 @@ class Draw_course_of_disease_data:
             if detected is not None and detected < isolation:
                 isolation, self.isolation_route = detected, 'visit'
         self.monitor_isolation_period = isolation
+        # B108: an asymptomatic case that no route found is never confirmed.
+        if self.undetected_asymptomatic is not None and asymptomatic:
+            self.detected = self.isolation_route != 'untraced'
 
         # --- testing ------------------------------------------------------------------
         self.positive_test_date = self.draw_date_of_positive_test()

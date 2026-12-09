@@ -27,6 +27,7 @@ from covsyn.model.contact_measures import (TAIWAN_TRACING_CASES, TAIWAN_TRACING_
                                             contacts_per_case, contacts_per_day_at_work,
                                             contacts_per_day_before_onset,
                                             offspring_dispersion, one_day_counts, one_day_shape)
+from covsyn.model.data_synthesize import observed_runs
 from covsyn.calibration.sar_anchors import JIAN2020_LOCAL_HEALTH_CARE_PER_CASE
 from covsyn.validation.acceptance import (OFFSPRING_SHARE_GE3, band_text, bootstrap_index_sets,
                                           bootstrap_intervals, collect_replicates,
@@ -273,6 +274,18 @@ def compute_checks(runs: list, first_runs: list, permutations: bool = True) -> l
     # whole function, and B25 below is the first check to read it.
     from covsyn.calibration.firefly_optimizer import (OUTCOME_TARGETS, first_visit_measures,
                                                      medical_timing_counts)
+    # B108: report the switch's detection, then judge on the confirmed index cases only.
+    if any('detected' in r['course'][0] for r in runs):
+        heads = [r['course'][0] for r in runs]
+        asym = np.array([np.isnan(c['incubation_period']) for c in heads])
+        found = np.array([c.get('detected', True) for c in heads])
+        check('B108', 'asymptomatic share, all index infections', 100 * asym.mean(), None, '%',
+              note='before detection; B33 below is over confirmed index cases')
+        check('B108', 'index infections detected, asymptomatic',
+              100 * found[asym].mean() if asym.any() else np.nan, None, '%')
+        check('B108', 'index infections detected, symptomatic',
+              100 * found[~asym].mean() if (~asym).any() else np.nan, None, '%')
+        runs = observed_runs(runs)
     course = [c for r in runs for c in r['course']]
     contact = [c for r in runs for c in r['contact']]
     social = [s for r in runs for s in r['social']]
