@@ -73,13 +73,15 @@ def evaluate_candidate(
     env: dict,
     stream: int = seed_streams.SELECTION_STREAM,
     icu_infectious: str = scenario.DEFAULT_ICU_INFECTIOUS,
+    hospital_rules: str = scenario.DEFAULT_HOSPITAL_RULES,
 ) -> dict:
     """Generate the candidate's data, measure its age risk ratio and run the checklist.
 
     ``stream`` is 301, the seeds the choice is made on, unless a validation repeats the
     checklist on seeds no choice saw (290-299, B96), or the directed search runs it on its
     search seeds (250, 251) or chooses on 302 (B97). ``icu_infectious`` is the model setting
-    of covsyn.model.scenario (B101), passed to both simulating commands.
+    of covsyn.model.scenario (B101), passed to both simulating commands, as is
+    ``hospital_rules`` (B109).
     """
     seed_streams.require(
         stream,
@@ -113,6 +115,7 @@ def evaluate_candidate(
                     "--stream",
                     str(stream),
                     *scenario.cli_args(icu_infectious),
+                    *scenario.hospital_rules_cli_args(hospital_rules),
                 ],
                 log,
                 env=env,
@@ -129,6 +132,7 @@ def evaluate_candidate(
                 "--stream",
                 str(stream),
                 *scenario.cli_args(icu_infectious),
+                *scenario.hospital_rules_cli_args(hospital_rules),
             ],
             log,
             env=env,
@@ -162,12 +166,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("top", type=int, nargs="?", default=5)
     hardware.add_workers_argument(parser)  # Task 2: was CPU_CORES, default 24 (D3)
     scenario.add_icu_infectious_argument(parser)  # B101
+    scenario.add_hospital_rules_argument(parser)  # B109: unset takes the run's record
     args = parser.parse_args(argv)
     source, out_dir, top = args.source, args.out_dir, args.top
     env = dict(os.environ)
     if args.workers is not None:
         # Every step reads it; the checklist still caps it by memory (resolve_workers).
         env[hardware.ENV_VARIABLE] = str(args.workers)
+    try:  # B109: revalidation copied the optimiser's config.json into source
+        hospital_rules = scenario.resolve_hospital_rules(args.hospital_rules, source)
+    except ValueError as error:
+        parser.error(str(error))
     with open(source / "revalidation.csv") as f:
         table = list(csv.DictReader(f))
     best = np.atleast_2d(np.loadtxt(source / "firefly_best.txt"))
@@ -189,7 +198,7 @@ def main(argv: list[str] | None = None) -> None:
         cost = float(r["validation_mean"])
         counts = evaluate_candidate(
             vectors[index], cost, out_dir / "candidates" / f"candidate_{index}", env,
-            icu_infectious=args.icu_infectious,
+            icu_infectious=args.icu_infectious, hospital_rules=hospital_rules,
         )
         rows.append({"candidate": index, "validation_mean": cost, **counts})
         print(

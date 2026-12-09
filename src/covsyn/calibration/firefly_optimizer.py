@@ -31,6 +31,7 @@ from covsyn.model.contact_measures import (at_work_days_before_onset, contacts_p
 from covsyn.calibration.target_margins import load_charged_bounds
 from covsyn.model.data_synthesize import *
 from covsyn.model.data_synthesize import COMMUNITY_EVENT_FIELDS, COMMUNITY_EVENT_FIRST_INDEX
+from covsyn.model import scenario
 from covsyn.figures.plot_results import *
 from covsyn.data_processing.rw_data_processing import convert_synthetic_data_to_test_matrix
 # from sklearn.metrics.pairwise import nan_euclidean_distances
@@ -1728,7 +1729,8 @@ class Firefly:
             initargs=(demographic_parameters, _taiwan.shape[1], self.stage_timing,
                       self.profile_dir, (Cheng_contact_array, Cheng_attack_rate, norm_weights),
                       self.simulations, _taiwan,
-                      self.run_settings.get('icu_infectious', 'model')))  # B101
+                      self.run_settings.get('icu_infectious', 'model'),  # B101
+                      self.run_settings.get('hospital_rules', 'b103')))  # B109
         failed = False
         try:  # the pool and the tables are closed however the run ends
             clock = timings.GenerationClock(-1, max_workers)
@@ -2198,8 +2200,8 @@ def resume_arguments(args: argparse.Namespace) -> str:
 
     Raises:
         SystemExit: --resume with --run-dir, --seed, --mode, --warm_start, --simulations,
-            --stream, --alpha-0, --alpha-end, --g-plan, --pop-size, --generations, --pilot or
-            --stage-timings.
+            --stream, --alpha-0, --alpha-end, --g-plan, --pop-size, --generations, --pilot,
+            --stage-timings, --icu-infectious or --hospital-rules.
     """
     if args.resume is None:
         return 'train' if args.mode is None else args.mode  # '' is refused as unknown below
@@ -2219,7 +2221,8 @@ def resume_arguments(args: argparse.Namespace) -> str:
                                        getattr(args, 'stage_timings', False) or None),
                                       ('--icu-infectious',
                                        None if getattr(args, 'icu_infectious', 'model') == 'model'
-                                       else args.icu_infectious))
+                                       else args.icu_infectious),
+                                      ('--hospital-rules', getattr(args, 'hospital_rules', None)))
              if value is not None]  # --seed 0 and a bare --warm_start are given too
     if given:  # a mistake in the command, reported before anything is read
         sys.exit(f'--resume takes the directory, seed, mode, stream and step schedule from the '
@@ -2232,6 +2235,7 @@ def resume_arguments(args: argparse.Namespace) -> str:
     args.seed, mode, args.stage_timings = resumed_settings(args.resume)
     args.stream = recorded_stream(args.resume)
     args.icu_infectious = recorded_icu_infectious(args.resume)  # B101: as the run started
+    args.hospital_rules = scenario.resolve_hospital_rules(None, args.resume)  # B109: likewise
     args.alpha_0, args.alpha_end, args.g_plan = recorded_schedule(args.resume)
     return mode
 
@@ -2296,8 +2300,9 @@ def main() -> None:
                              f'(default {DEFAULT_ALPHA_END})')
     parser.add_argument('--g-plan', type=positive_int, default=None,
                         help="planned run length G_plan (default: the mode's generations)")
-    from covsyn.model.scenario import add_icu_infectious_argument
+    from covsyn.model.scenario import add_hospital_rules_argument, add_icu_infectious_argument
     add_icu_infectious_argument(parser)  # B101
+    add_hospital_rules_argument(parser)  # B109: unset is b103 for a new run
     parser.add_argument('--stage-timings', action='store_true',
                         help="time run_covid's stages into timings_evaluation.csv")
     parser.add_argument('--without-warm-starts', action='store_true',
@@ -2394,6 +2399,8 @@ def main() -> None:
     fa.run_settings = {'mode': mode}
     if args.icu_infectious != 'model':  # B101: recorded only off the default
         fa.run_settings['icu_infectious'] = args.icu_infectious
+    if args.hospital_rules not in (None, 'b103'):  # B109: likewise
+        fa.run_settings['hospital_rules'] = args.hospital_rules
     if mode == 'production':  # Task 9: traced to pilot 2's choice, and stopped by its rule
         fa.run_settings['pilot'] = args.pilot
         fa.run_settings['stop_rule'] = monitoring.STOP_RULE

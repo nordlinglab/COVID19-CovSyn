@@ -47,3 +47,5 @@ workers = 0   # 0: each step's own default (Task 2); otherwise COVSYN_WORKERS fo
 [model]
 icu_infectious = "model"   # B101: "shedding" gives ICU cases the post-onset infectious days of
                            # hospitalised patients (van Kampen et al. 2021) in every stage
+hospital_rules = "b103"    # B109: "b109a" appends P[212..214] = (1, 2, 0) to every simulated
+                           # vector (B104 weight 1, revisits before isolation, B108 off)

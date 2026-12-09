@@ -1116,6 +1116,22 @@ def synthesis_seeds(stream: int, monte_carlo_number: int) -> range:
 DEVELOPER_MODES = ('test', 'profile')  # they run seeds from 0 of their own
 
 
+def load_input_vector(parameter_path, hospital_rules: str | None) -> np.ndarray:
+    """The lowest-cost vector of parameter_path/firefly_best.txt, to simulate (B109).
+
+    ``hospital_rules`` is the --hospital-rules flag; unset, the run's recorded setting decides
+    (its config.json, else 'b103'), and a flag that contradicts the record is refused.
+
+    Raises:
+        ValueError: A conflicting or unknown setting, or a vector b109a cannot extend.
+    """
+    from covsyn.model import scenario
+    rules = scenario.resolve_hospital_rules(hospital_rules, parameter_path)
+    with open(Path(parameter_path) / 'firefly_best.txt', 'r') as f:
+        results = np.array([[float(num) for num in line.split(' ')] for line in f])
+    return scenario.with_hospital_rules(results[np.argmin(results[:, -1]), 1:-1], rules)
+
+
 def seed_start_for(mode: str, stream: int | None,
                    monte_carlo_number: int) -> tuple[int | None, int | None]:
     """The stream and first seed of a synthesis: block 0 of its stream, 301 by default.
@@ -1185,8 +1201,9 @@ def main() -> None:
     parser.add_argument('--post_isolation_protection', type=float, default=None,
                         help='factor on health care infections after the isolation day (B23: '
                              '0.25)')
-    from covsyn.model.scenario import add_icu_infectious_argument
+    from covsyn.model.scenario import add_hospital_rules_argument, add_icu_infectious_argument
     add_icu_infectious_argument(parser)  # B101
+    add_hospital_rules_argument(parser)  # B109
     parser.add_argument('--seed_file', type=str, default=None,
                         help='first-wave modes: seed table replacing the mode\'s own (B79)')
     parser.add_argument('--stream', type=int, default=None,
@@ -1231,14 +1248,15 @@ def main() -> None:
         with open('./variable/demographic_parameters.pkl', 'rb') as f:
             demographic_parameters = pickle.load(f)
 
-    # Load firefly parameters
-    file_name = Path('./firefly_best.txt')
-    with open(parameter_path/file_name, 'r') as f:
-        results = [[float(num) for num in line.split(' ')] for line in f]
-    results = np.array(results)
-    best_index = np.argmin(results[:, -1])
-    best_firefly = results[best_index, 1:-1]
-    input_P = best_firefly
+    # Load firefly parameters, under the hospital rules of the run (B109)
+    try:
+        input_P = load_input_vector(parameter_path, args.hospital_rules)
+    except ValueError as error:
+        parser.error(str(error))
+    from covsyn.model import scenario
+    rules = scenario.resolve_hospital_rules(args.hospital_rules, parameter_path)
+    # Recorded only off the default, so a default run's metadata stays as it was.
+    rules_metadata = {} if rules == scenario.DEFAULT_HOSPITAL_RULES else {'hospital_rules': rules}
 
     # Monte_carlo
     print(f'mode: {mode}')
@@ -1275,7 +1293,7 @@ def main() -> None:
         # E84: the cohort's provenance, as for cheng2020; this mode's seeds start at 0.
         write_run_metadata(result_path, mode=mode, seed_start=0, monte_carlo_number=mc_number,
                            parameter_path=str(parameter_path), **source_profiles_metadata(mode),
-                           icu_infectious=options['icu_infectious'])
+                           icu_infectious=options['icu_infectious'], **rules_metadata)
         print("--- Done %s seconds ---" % (time.time() - start_time))
     else:
         full_batches = mc_number // cpu_cores
@@ -1318,7 +1336,7 @@ def main() -> None:
                            **options, stream=stream, seed_start=seed_start,
                            monte_carlo_number=mc_number,
                            parameter_path=str(parameter_path),
-                           **source_profiles_metadata(mode))
+                           **source_profiles_metadata(mode), **rules_metadata)
         print("--- Done %s seconds ---" % (time.time() - start_time))
 
 

@@ -69,9 +69,14 @@ class Layout:
 
 
 
-def _icu_args(config) -> list[str]:
-    """The B101 flag for a stage's command; a configuration without the setting is the model's."""
-    return scenario.cli_args(getattr(config, "icu_infectious", scenario.DEFAULT_ICU_INFECTIOUS))
+def _model_args(config) -> list[str]:
+    """The B101 and B109 flags for a stage's command; a missing setting is the default's."""
+    return [
+        *scenario.cli_args(getattr(config, "icu_infectious", scenario.DEFAULT_ICU_INFECTIOUS)),
+        *scenario.hospital_rules_cli_args(
+            getattr(config, "hospital_rules", scenario.DEFAULT_HOSPITAL_RULES)
+        ),
+    ]
 
 
 class Context:
@@ -167,7 +172,7 @@ def optimise(ctx: Context, resume: bool) -> None:
                         ("--pilot", ctx.config.pilot)):
         if value is not None:
             args += [flag, str(value)]
-    args += _icu_args(ctx.config)  # B101: recorded in config.json
+    args += _model_args(ctx.config)  # B101, B109: recorded in config.json
     ctx.must(args, "the optimiser", optimiser=True, output=log)
 
 
@@ -226,7 +231,7 @@ def revalidate(ctx: Context) -> None:
             *(["--simulations", str(ctx.config.simulations),
                "--archive-best", str(TASK10_CANDIDATES)]
               if ctx.config.mode == "production" else []),
-            *_icu_args(ctx.config),  # B101
+            *_model_args(ctx.config),  # B101, B109
         ],
         "revalidation",
         output=ctx.layout.logs / "revalidate.log",
@@ -244,7 +249,7 @@ def select(ctx: Context) -> None:
             ctx.layout.run / "revalidation",
             ctx.layout.run / "selected",
             str(ctx.config.select_top),
-            *_icu_args(ctx.config),  # B101
+            *_model_args(ctx.config),  # B101, B109
         ],
         "checklist selection",
         output=ctx.layout.logs / "select.log",
@@ -267,7 +272,7 @@ def _synthesis(ctx: Context, mode: str, out: Path, stream: int) -> None:
         ctx.candidate,
     ]
     args += ["--stream", str(stream)]  # Task 7
-    args += _icu_args(ctx.config)  # B101
+    args += _model_args(ctx.config)  # B101, B109
     ctx.must(
         args,
         f"data synthesis of {out.relative_to(ctx.layout.run)}",
@@ -326,7 +331,7 @@ def _age_rr(ctx: Context, stream: int, name: str, what: str) -> Path:
             "covsyn.validation.measure_age_rr",
             ctx.candidate,
             str(ctx.config.age_rr_cases),
-            *_icu_args(ctx.config),  # B101
+            *_model_args(ctx.config),  # B101, B109
             "--out",
             out,
             "--stream",

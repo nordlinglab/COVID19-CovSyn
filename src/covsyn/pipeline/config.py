@@ -46,6 +46,7 @@ class PipelineConfig:
     previous_checks: str = ""
     workers: int | None = None  # None: each step's own default
     icu_infectious: str = "model"  # B101: covsyn.model.scenario's setting, for every stage
+    hospital_rules: str = "b103"  # B109: covsyn.model.scenario's setting, for every stage
 
 
 # Settings that existed and are gone, with the reason a file that still sets one is given.
@@ -100,7 +101,10 @@ SCHEMA: dict[str, dict[str, tuple[str, type, Any]]] = {
         "previous_checks": ("previous_checks", str, None),
     },
     "run": {"workers": ("workers", int, 0)},
-    "model": {"icu_infectious": ("icu_infectious", str, None)},
+    "model": {
+        "icu_infectious": ("icu_infectious", str, None),
+        "hospital_rules": ("hospital_rules", str, None),
+    },
 }
 
 
@@ -128,6 +132,11 @@ def _value(section: str, key: str, raw: Any) -> tuple[str, Any]:
     if field == "icu_infectious":
         try:
             scenario.checked_icu_infectious(raw)
+        except ValueError as error:
+            raise ValueError(f"[{section}] {key}: {error}") from None
+    if field == "hospital_rules":
+        try:
+            scenario.checked_hospital_rules(raw)
         except ValueError as error:
             raise ValueError(f"[{section}] {key}: {error}") from None
     if field == "workers":

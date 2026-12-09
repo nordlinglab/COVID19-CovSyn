@@ -138,6 +138,18 @@ AGE_RR_STREAMS = (seed_streams.SELECTION_STREAM, seed_streams.REPORTING_STREAM,
                   seed_streams.DIRECTED_SELECTION_STREAM)  # B97: its choice
 
 
+def load_vector(directory, hospital_rules):
+    """The run's lowest-cost vector, under its hospital rules (B109; see scenario).
+
+    Raises:
+        ValueError: A flag that contradicts the run's record, or a vector b109a cannot extend.
+    """
+    from covsyn.model import scenario
+    rules = scenario.resolve_hospital_rules(hospital_rules, directory)
+    result = np.atleast_2d(np.loadtxt(Path(directory) / 'firefly_best.txt'))
+    return scenario.with_hospital_rules(result[int(np.argmin(result[:, -1])), 1:-1], rules)
+
+
 def parse_arguments(argv=None):
     """The command line: the run, n, the stream (301 by default), workers and output."""
     parser = argparse.ArgumentParser()
@@ -145,8 +157,9 @@ def parse_arguments(argv=None):
     parser.add_argument('n', nargs='?', type=int, default=20000)
     hardware.add_workers_argument(parser)  # Task 2: was 32 workers (D3)
     parser.add_argument('--out', default='validation_reference/age_rr.json')
-    from covsyn.model.scenario import add_icu_infectious_argument
+    from covsyn.model.scenario import add_hospital_rules_argument, add_icu_infectious_argument
     add_icu_infectious_argument(parser)  # B101
+    add_hospital_rules_argument(parser)  # B109
     parser.add_argument('--stream', type=int, default=seed_streams.SELECTION_STREAM,
                         help='seed stream of the checklist it scores: 301, the chosen seeds '
                              '(default), 300, the reported ones, 290-299, a validation '
@@ -207,8 +220,12 @@ def main():
     workers = hardware.resolve_workers(args.workers, os.environ, None)
 
     directory = args.directory  # Task 3: required, no longer a guess among legacy names
-    result = np.loadtxt(Path(directory) / 'firefly_best.txt')
-    P = result[int(np.argmin(result[:, -1])), 1:-1]
+    try:
+        P = load_vector(directory, args.hospital_rules)  # B109
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    from covsyn.model import scenario
+    rules = scenario.resolve_hospital_rules(args.hospital_rules, directory)
 
     with open('./variable/demographic_parameters.pkl', 'rb') as f:
         demo = pickle.load(f)
@@ -314,6 +331,7 @@ def main():
     write_measurement(out,
         {'n_index_cases': args.n, 'stream': args.stream,
          **({} if args.icu_infectious == 'model' else {'icu_infectious': args.icu_infectious}),
+         **({} if rules == scenario.DEFAULT_HOSPITAL_RULES else {'hospital_rules': rules}),
          'parameters_from': str(directory),
          'total_infections': int(total_infections.sum()),
          'cheng_comparable_layers': CHENG_COMPARABLE,

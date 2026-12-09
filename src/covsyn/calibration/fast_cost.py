@@ -40,6 +40,7 @@ import psutil
 from covsyn.calibration import cheng_recording
 from covsyn.calibration import firefly_optimizer as fo
 from covsyn.calibration.cost_parts import LAST as LAST_COST_PARTS
+from covsyn.model import scenario
 from covsyn.model.contact_measures import (at_work_days_before_onset, contacts_per_day_at_work,
                                            contacts_per_day_before_onset, is_employed,
                                            largest_spreader_percentile, offspring_dispersion,
@@ -69,11 +70,12 @@ _WORKER_CHENG = None
 _WORKER_SIMULATIONS = None
 _WORKER_TAIWAN_MATRIX = None
 _WORKER_ICU_INFECTIOUS = 'model'  # B101: the model setting every simulation of this worker uses
+_WORKER_HOSPITAL_RULES = 'b103'  # B109: the hospital rules every simulation of this worker uses
 
 
 def init_worker(demographic_parameters, taiwan_matrix_columns, stage_timing=False,
                 profile_dir=None, cheng=None, simulations=None, taiwan_matrix=None,
-                icu_infectious='model'):
+                icu_infectious='model', hospital_rules='b103'):
     """Give each worker the read-only data once, instead of once per task.
 
     Task 5: stage_timing times run_covid's stages in every task of this worker; profile_dir,
@@ -82,10 +84,11 @@ def init_worker(demographic_parameters, taiwan_matrix_columns, stage_timing=Fals
     simulations, S (default fo.SIMULATIONS_PER_EVALUATION), are what evaluate_candidate needs;
     taiwan_matrix, the energy test's Taiwan data, spares it reading the file for every candidate.
     B101: icu_infectious, the model setting of covsyn.model.scenario, reaches every simulation.
+    B109: hospital_rules, covsyn.model.scenario's, extends every simulated vector.
     """
     global _WORKER_DEMOGRAPHIC_PARAMETERS, _WORKER_TAIWAN_MATRIX_COLUMNS, _WORKER_STAGE_TIMING
     global _WORKER_PROFILE, _WORKER_PROCESS, _WORKER_CHENG, _WORKER_SIMULATIONS
-    global _WORKER_TAIWAN_MATRIX, _WORKER_ICU_INFECTIOUS
+    global _WORKER_TAIWAN_MATRIX, _WORKER_ICU_INFECTIOUS, _WORKER_HOSPITAL_RULES
     _WORKER_DEMOGRAPHIC_PARAMETERS = demographic_parameters
     _WORKER_TAIWAN_MATRIX_COLUMNS = taiwan_matrix_columns
     _WORKER_STAGE_TIMING = stage_timing
@@ -93,6 +96,7 @@ def init_worker(demographic_parameters, taiwan_matrix_columns, stage_timing=Fals
     _WORKER_SIMULATIONS = simulations
     _WORKER_TAIWAN_MATRIX = taiwan_matrix
     _WORKER_ICU_INFECTIOUS = icu_infectious
+    _WORKER_HOSPITAL_RULES = scenario.checked_hospital_rules(hospital_rules)
     _WORKER_PROCESS = psutil.Process()  # this worker, for its memory reads (Task 5)
     _WORKER_PROFILE = None if profile_dir is None else profiling.start_worker_profile(profile_dir)
 
@@ -225,6 +229,8 @@ def _simulate(seeds, P, columns, clock):
     test_task6_candidate keeps checked; a copy per simulation took 19% of a profile's time.
     """
     demographic_parameters = copy.deepcopy(_WORKER_DEMOGRAPHIC_PARAMETERS)
+    # B109: the simulations see the extended vector; the penalty (_cost) reads the box's own.
+    P = scenario.with_hospital_rules(P, _WORKER_HOSPITAL_RULES)
     out = []
     for seed in seeds:
         started = time.perf_counter_ns()
