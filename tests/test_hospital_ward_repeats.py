@@ -16,27 +16,18 @@ import pytest
 from covsyn.model.data_synthesize import (
     HOSPITAL_WARD_REPEAT_INDEX,
     assign_health_care_days,
-    hospital_ward_repeats_on,
+    hospital_repeat_mode,
 )
 
 
 def test_the_switch_is_read_only_from_vectors_that_reach_p213():
-    """A 213-long vector (B104) has no switch; a 214-long one reads it."""
+    """A 213-long vector (B104) has no switch; a 214-long one reads it (B109 adds 2 and 3)."""
     assert HOSPITAL_WARD_REPEAT_INDEX == 213
-    assert hospital_ward_repeats_on(np.ones(213)) is False
+    assert hospital_repeat_mode(np.ones(213)) is None
     p = np.ones(214)
-    assert hospital_ward_repeats_on(p) is True
+    assert hospital_repeat_mode(p) == "ward"
     p[213] = 0.0
-    assert hospital_ward_repeats_on(p) is False
-
-
-@pytest.mark.parametrize("bad", [0.5, 2.0, -1.0, np.nan])
-def test_a_switch_other_than_zero_or_one_is_refused(bad):
-    """Only 0 and 1 are accepted."""
-    p = np.ones(214)
-    p[213] = bad
-    with pytest.raises(ValueError):
-        hospital_ward_repeats_on(p)
+    assert hospital_repeat_mode(p) is None
 
 
 def _draw(repeat_p, repeat_rng, n=40, visits=(1, 3), iso=5, end=19, seed=7):

@@ -210,18 +210,34 @@ def hospital_visit_day_weight(P: Sequence[float]) -> float | None:
 HOSPITAL_WARD_REPEAT_INDEX = 213
 
 
-def hospital_ward_repeats_on(P: Sequence[float]) -> bool:
-    """Whether the hospital contacts recur (B105): P[213] == 1; False for a shorter vector.
+# B109 (2026-12-10): B103's one-day contacts cut the unprotected exposure before isolation by
+# 82-98% against the original repeating contacts (paired attribution, 3,000 index cases per
+# B103 fit, 2026-12-09); B104 and B105 did not restore it. P[213] = 2 (revisit): a contact first
+# met at a visit before isolation is met again, with P[22] each time, at every later visit
+# before isolation and on the isolation day, as at a return to the same facility (the model has
+# no facility identity, so this is an assumption). P[213] = 3 (daily): every contact recurs on
+# each following day with P[22] until the first day without contact, the original curve's rule
+# on B103's first days; a diagnostic control, since outpatient contacts are not met daily
+# (OpenAI review of 2026-12-10).
+HOSPITAL_REPEAT_MODES = {1.0: 'ward', 2.0: 'revisit', 3.0: 'daily'}
+
+
+def hospital_repeat_mode(P: Sequence[float]) -> str | None:
+    """Read the repeat rule P[213]: None, 'ward' (B105), 'revisit' or 'daily' (B109).
+
+    None for 0 or a vector that ends before P[213].
 
     Raises:
-        ValueError: P[213] is neither 0 nor 1.
+        ValueError: P[213] is not 0, 1, 2 or 3.
     """
     if len(P) <= HOSPITAL_WARD_REPEAT_INDEX:
-        return False
+        return None
     value = float(P[HOSPITAL_WARD_REPEAT_INDEX])
-    if value not in (0.0, 1.0):
-        raise ValueError(f'hospital ward repeat switch {value} must be 0 or 1')
-    return value == 1.0
+    if value == 0.0:
+        return None
+    if value not in HOSPITAL_REPEAT_MODES:
+        raise ValueError(f'hospital contact repeat switch {value} must be 0, 1, 2 or 3')
+    return HOSPITAL_REPEAT_MODES[value]
 
 
 # B108 (2026-12-09, professor): "test adding people that are non-symptomatic and that only get
@@ -271,13 +287,17 @@ def observed_runs(runs: list) -> list:
 def assign_health_care_days(contacts: int, visit_days: Sequence[int], isolation: int,
                             window_end: int, rng: np.random.Generator,
                             visit_weight: float | None = None, repeat_p: float | None = None,
-                            repeat_rng: np.random.Generator | None = None) -> np.ndarray:
+                            repeat_rng: np.random.Generator | None = None,
+                            repeat_mode: str = 'ward') -> np.ndarray:
     """Meet each health care contact on one health care day (B103).
 
     The health care days are the visits before isolation, the isolation day (the case is
     confirmed or admitted) and the days in hospital after it up to window_end. Each contact is
     met once, on a day drawn with equal weight; the total number of contacts is drawn by the
     caller as before (P[21]), so the visits move the contacts in time without adding to them.
+    With repeat_p, contacts are met again by repeat_mode: 'ward' (B105) from the isolation day
+    on consecutive days; 'revisit' (B109) at later visits before isolation and on the isolation
+    day; 'daily' (B109) every contact on consecutive days. The first days stay as without.
 
     Returns:
         Boolean matrix (contacts x window_end + 1); no rows when there is no contact or no day.
@@ -295,16 +315,27 @@ def assign_health_care_days(contacts: int, visit_days: Sequence[int], isolation:
         weights = np.array([visit_weight if d <= isolation else 1.0 for d in days])
         chosen = rng.choice(days, size=int(contacts), p=weights / weights.sum())
     matrix[np.arange(int(contacts)), chosen] = True
-    if repeat_p is not None:  # B105: hospital contacts recur with P[22], from repeat_rng
+    if repeat_p is not None:
+        if repeat_mode not in HOSPITAL_REPEAT_MODES.values():
+            raise ValueError(f'unknown hospital contact repeat mode {repeat_mode!r}')
         if repeat_rng is None:
-            raise ValueError('hospital ward repeats need their own repeat_rng')
-        for row, first in enumerate(chosen):
-            if first < isolation:
-                continue
-            day = int(first) + 1
-            while day < width and repeat_rng.random() < repeat_p:
-                matrix[row, day] = True
-                day += 1
+            raise ValueError('hospital contact repeats need their own repeat_rng')
+        if repeat_mode == 'revisit':  # B109: later visits and the isolation day, each with P[22]
+            returns = [d for d in days if d <= isolation]
+            for row, first in enumerate(chosen):
+                if first >= isolation:
+                    continue
+                for day in returns:
+                    if day > first and repeat_rng.random() < repeat_p:
+                        matrix[row, day] = True
+        else:  # B105 ward contacts, or B109 daily for every contact
+            for row, first in enumerate(chosen):
+                if repeat_mode == 'ward' and first < isolation:
+                    continue
+                day = int(first) + 1
+                while day < width and repeat_rng.random() < repeat_p:
+                    matrix[row, day] = True
+                    day += 1
     return matrix
 
 
@@ -1924,8 +1955,8 @@ class Draw_contact_data:
                 np.random.binomial(n=social_size, p=contact_p), course.visit_days,
                 course.monitor_isolation_period, self.layer_windows['health_care'],
                 course.visit_rng, visit_weight=hospital_visit_day_weight(P),
-                **({'repeat_p': P[22], 'repeat_rng': course.ward_rng}
-                   if hospital_ward_repeats_on(P) else {}))
+                **({'repeat_p': P[22], 'repeat_rng': course.ward_rng, 'repeat_mode': mode}
+                   if (mode := hospital_repeat_mode(P)) is not None else {}))
 
         # Municipality (community)
         contact_p, contact_previous_day_p, healthy_p, symptom_p = P[28], P[29], P[30], P[31]
