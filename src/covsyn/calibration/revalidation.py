@@ -30,7 +30,7 @@ from typing import Any
 
 import numpy as np
 
-from covsyn.calibration import run_size, seed_streams
+from covsyn.calibration import cheng_attack_setting, run_size, seed_streams
 from covsyn.model import scenario
 from covsyn.runtime import hardware
 
@@ -349,6 +349,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("blocks", type=int, nargs="?", default=10)  # E95: 4 left it noisy
     scenario.add_icu_infectious_argument(parser)  # B101: must match the optimiser's run
     scenario.add_hospital_rules_argument(parser)  # B109: unset takes the optimiser's record
+    cheng_attack_setting.add_argument(parser)  # B112: likewise
     parser.add_argument(
         "--stream",
         type=int,
@@ -375,6 +376,9 @@ def main(argv: list[str] | None = None) -> None:
                      f"{args.icu_infectious!r}")
     try:  # B109: candidates scored under the rules they were optimised under
         hospital_rules = scenario.resolve_hospital_rules(args.hospital_rules, args.firefly_dir)
+        # B112: candidates scored by the objective they were optimised with
+        health_care_attack = cheng_attack_setting.resolve(args.cheng_health_care_attack,
+                                                          args.firefly_dir)
     except ValueError as error:
         parser.error(str(error))
     if args.archive_best is not None and args.archive_best < 1:
@@ -397,7 +401,8 @@ def main(argv: list[str] | None = None) -> None:
         demo = pickle.load(f)
     with open("./variable/processed_contact_tracing_data.pkl", "rb") as f:
         ct = pickle.load(f)
-    cheng = (ct["Cheng_contact_array"], ct["Cheng_attack_rate"], ct["norm_weights"])
+    cheng = cheng_attack_setting.cheng_inputs(ct["Cheng_contact_array"], ct["Cheng_attack_rate"],
+                                              ct["norm_weights"], health_care_attack)
     columns = np.load("./variable/Taiwan_data_matrix.npy").shape[1]
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False

@@ -32,6 +32,7 @@ from covsyn.calibration.target_margins import load_charged_bounds
 from covsyn.model.data_synthesize import *
 from covsyn.model.data_synthesize import COMMUNITY_EVENT_FIELDS, COMMUNITY_EVENT_FIRST_INDEX
 from covsyn.model import scenario
+from covsyn.calibration import cheng_attack_setting
 from covsyn.figures.plot_results import *
 from covsyn.data_processing.rw_data_processing import convert_synthetic_data_to_test_matrix
 # from sklearn.metrics.pairwise import nan_euclidean_distances
@@ -2201,7 +2202,7 @@ def resume_arguments(args: argparse.Namespace) -> str:
     Raises:
         SystemExit: --resume with --run-dir, --seed, --mode, --warm_start, --simulations,
             --stream, --alpha-0, --alpha-end, --g-plan, --pop-size, --generations, --pilot,
-            --stage-timings, --icu-infectious or --hospital-rules.
+            --stage-timings, --icu-infectious, --hospital-rules or --cheng-health-care-attack.
     """
     if args.resume is None:
         return 'train' if args.mode is None else args.mode  # '' is refused as unknown below
@@ -2222,7 +2223,9 @@ def resume_arguments(args: argparse.Namespace) -> str:
                                       ('--icu-infectious',
                                        None if getattr(args, 'icu_infectious', 'model') == 'model'
                                        else args.icu_infectious),
-                                      ('--hospital-rules', getattr(args, 'hospital_rules', None)))
+                                      ('--hospital-rules', getattr(args, 'hospital_rules', None)),
+                                      (cheng_attack_setting.FLAG,
+                                       getattr(args, cheng_attack_setting.KEY, None)))
              if value is not None]  # --seed 0 and a bare --warm_start are given too
     if given:  # a mistake in the command, reported before anything is read
         sys.exit(f'--resume takes the directory, seed, mode, stream and step schedule from the '
@@ -2236,6 +2239,7 @@ def resume_arguments(args: argparse.Namespace) -> str:
     args.stream = recorded_stream(args.resume)
     args.icu_infectious = recorded_icu_infectious(args.resume)  # B101: as the run started
     args.hospital_rules = scenario.resolve_hospital_rules(None, args.resume)  # B109: likewise
+    args.cheng_health_care_attack = cheng_attack_setting.resolve(None, args.resume)  # B112
     args.alpha_0, args.alpha_end, args.g_plan = recorded_schedule(args.resume)
     return mode
 
@@ -2303,6 +2307,7 @@ def main() -> None:
     from covsyn.model.scenario import add_hospital_rules_argument, add_icu_infectious_argument
     add_icu_infectious_argument(parser)  # B101
     add_hospital_rules_argument(parser)  # B109: unset is b103 for a new run
+    cheng_attack_setting.add_argument(parser)  # B112: unset is 'charged' for a new run
     parser.add_argument('--stage-timings', action='store_true',
                         help="time run_covid's stages into timings_evaluation.csv")
     parser.add_argument('--without-warm-starts', action='store_true',
@@ -2401,6 +2406,8 @@ def main() -> None:
         fa.run_settings['icu_infectious'] = args.icu_infectious
     if args.hospital_rules not in (None, 'b103'):  # B109: likewise
         fa.run_settings['hospital_rules'] = args.hospital_rules
+    if args.cheng_health_care_attack not in (None, cheng_attack_setting.DEFAULT):  # B112
+        fa.run_settings[cheng_attack_setting.KEY] = args.cheng_health_care_attack
     if mode == 'production':  # Task 9: traced to pilot 2's choice, and stopped by its rule
         fa.run_settings['pilot'] = args.pilot
         fa.run_settings['stop_rule'] = monitoring.STOP_RULE
@@ -2444,6 +2451,10 @@ def main() -> None:
     Cheng_contact_array = processed_contact_tracing_data['Cheng_contact_array']
     Cheng_attack_rate = processed_contact_tracing_data['Cheng_attack_rate']
     norm_weights = processed_contact_tracing_data['norm_weights']
+    # B112: the objective's Cheng inputs under the run's setting, for the pool and the archive
+    Cheng_contact_array, Cheng_attack_rate, norm_weights = cheng_attack_setting.cheng_inputs(
+        Cheng_contact_array, Cheng_attack_rate, norm_weights,
+        args.cheng_health_care_attack or cheng_attack_setting.DEFAULT)
 
     # Task 3: claimed only now, after every input has loaded, so a mistyped warm start or a
     # missing input file leaves no claimed directory behind.

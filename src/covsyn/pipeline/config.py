@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from covsyn.calibration import run_size, seed_streams, step_schedule
+from covsyn.calibration import cheng_attack_setting, run_size, seed_streams, step_schedule
 from covsyn.model import scenario
 
 PACKAGED = Path(__file__).resolve().parent
@@ -47,6 +47,7 @@ class PipelineConfig:
     workers: int | None = None  # None: each step's own default
     icu_infectious: str = "model"  # B101: covsyn.model.scenario's setting, for every stage
     hospital_rules: str = "b103"  # B109: covsyn.model.scenario's setting, for every stage
+    cheng_health_care_attack: str = "charged"  # B112: the objective's, optimise and revalidate
 
 
 # Settings that existed and are gone, with the reason a file that still sets one is given.
@@ -86,6 +87,7 @@ SCHEMA: dict[str, dict[str, tuple[str, type, Any]]] = {
         "pop_size": ("pop_size", int, 2),  # Task 9: at least one firefly moves
         "simulations": ("simulations", int, 1),
         "pilot": ("pilot", str, None),
+        "cheng_health_care_attack": ("cheng_health_care_attack", str, None),  # B112
     },
     "revalidate": {
         "enabled": ("revalidate", bool, None),
@@ -132,6 +134,11 @@ def _value(section: str, key: str, raw: Any) -> tuple[str, Any]:
     if field == "icu_infectious":
         try:
             scenario.checked_icu_infectious(raw)
+        except ValueError as error:
+            raise ValueError(f"[{section}] {key}: {error}") from None
+    if field == "cheng_health_care_attack":
+        try:
+            cheng_attack_setting.checked(raw)
         except ValueError as error:
             raise ValueError(f"[{section}] {key}: {error}") from None
     if field == "hospital_rules":

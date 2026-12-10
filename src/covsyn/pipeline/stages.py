@@ -23,7 +23,7 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
-from covsyn.calibration import seed_streams
+from covsyn.calibration import cheng_attack_setting, seed_streams
 from covsyn.calibration.revalidation import ARCHIVE_CANDIDATES as TASK10_CANDIDATES
 from covsyn.model import scenario
 from covsyn.pipeline.config import PipelineConfig
@@ -67,6 +67,13 @@ class Layout:
         """The simulations of the independent seeds, from which everything is reported (E97)."""
         return self.run / "independent" / mode
 
+
+
+def _objective_args(config) -> list[str]:
+    """The B112 flag, for the stages that score the objective (optimise, revalidate) only."""
+    return cheng_attack_setting.cli_args(
+        getattr(config, "cheng_health_care_attack", cheng_attack_setting.DEFAULT)
+    )
 
 
 def _model_args(config) -> list[str]:
@@ -173,6 +180,7 @@ def optimise(ctx: Context, resume: bool) -> None:
         if value is not None:
             args += [flag, str(value)]
     args += _model_args(ctx.config)  # B101, B109: recorded in config.json
+    args += _objective_args(ctx.config)  # B112: likewise
     ctx.must(args, "the optimiser", optimiser=True, output=log)
 
 
@@ -232,6 +240,7 @@ def revalidate(ctx: Context) -> None:
                "--archive-best", str(TASK10_CANDIDATES)]
               if ctx.config.mode == "production" else []),
             *_model_args(ctx.config),  # B101, B109
+            *_objective_args(ctx.config),  # B112
         ],
         "revalidation",
         output=ctx.layout.logs / "revalidate.log",

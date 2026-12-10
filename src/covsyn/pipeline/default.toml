@@ -16,6 +16,9 @@ stream = 1                # Task 7: the optimisation stream, 1 to 99, one per ru
 # pop_size = 48
 # simulations = 3000
 # pilot = "<pilot 2's run id>"
+cheng_health_care_attack = "charged"   # B112: "omitted" drops the health care group from the
+                                       # Cheng per-contact attack-rate term (a sensitivity
+                                       # analysis); optimise and revalidate take it
 # B49's warm starts (run 10, and run 19) are rows of variable/initial_population_v1.npz since
 # Task 7; the warm_start setting is gone.
 
