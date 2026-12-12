@@ -15,8 +15,8 @@ checklist's estimate, read from its 95% bootstrap interval (B57): sigma = width 
 Each active bound of the CHECKLIST interval moves inward by 1.645 * sigma (one-sided 95%),
 capped at a quarter of the interval's width so that no interval collapses; a lower bound of 0 is
 not a constraint and stays. The charged interval is that, intersected with the objective's own
-interval, so a bound the objective already holds stricter than the checklist (medical_late_share
-0.25 against 0.20, offspring_k 0.2 against 0.1) is neither loosened nor tightened again. The two
+interval, so a bound the objective already holds stricter than the checklist (offspring_k 0.2
+against 0.1) is neither loosened nor tightened again. The two
 integer-valued medians (onset_to_confirmation, community_median) are left out: their bootstrap
 interval reflects the integer grid, not Monte-Carlo noise. The checklist keeps its intervals;
 only the objective aims inside them.

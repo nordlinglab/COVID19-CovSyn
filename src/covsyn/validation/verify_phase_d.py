@@ -28,6 +28,7 @@ from covsyn.model.contact_measures import (TAIWAN_TRACING_CASES, TAIWAN_TRACING_
                                             contacts_per_day_before_onset,
                                             offspring_dispersion, one_day_counts, one_day_shape)
 from covsyn.model.data_synthesize import observed_runs
+from covsyn.calibration.firefly_optimizer import OUTCOME_TARGETS
 from covsyn.calibration.sar_anchors import JIAN2020_LOCAL_HEALTH_CARE_PER_CASE
 from covsyn.validation.acceptance import (OFFSPRING_SHARE_GE3, band_text, bootstrap_index_sets,
                                           bootstrap_intervals, collect_replicates,
@@ -61,6 +62,13 @@ results = []
 
 
 DEFAULT_AGE_RR_FILE = Path('validation_reference/age_rr.json')
+
+
+# 2026-12-12 (user's decision): the checklist judges the late health care share by the
+# objective's interval. It used 20-50% while the objective used 25-50% for the same target,
+# Cheng 2020's 36.7%, and both widths were chosen, not derived; one interval leaves no
+# result that passes the checklist while missing the target it was calibrated to.
+LATE_SHARE_TARGET = tuple(100 * b for b in OUTCOME_TARGETS['medical_late_share'][:2])
 
 
 def age_rr_file() -> Path:
@@ -638,7 +646,7 @@ def compute_checks(runs: list, first_runs: list, permutations: bool = True) -> l
     check('B26', 'contacts starting before symptom onset', 100 * before / max(totalc, 1), None, '%',
           note='B56: informational, Cheng 2020 27.5% is a recording artefact (E84)')
     check('B23', 'health care contacts starting 8+ days after onset',
-          100 * med_after8 / max(med_total, 1), (20.0, 50.0), '%',
+          100 * med_after8 / max(med_total, 1), LATE_SHARE_TARGET, '%',
           note='Cheng 2020 medical: 256/697 = 36.7%; was ~1-3% before Phase D')
     # E59: the other end of the same distribution. Cheng's medical contacts are mostly EARLY
     # (his <0 and 0-3 bins hold 33.9% and 21.5%, so 55.4% start before day 4), and charging
