@@ -268,6 +268,28 @@ def epidemiological_statistics(directory: Path) -> tuple[dict[str, np.ndarray], 
     return {k: np.asarray(v, dtype=float) for k, v in out.items()}, runs
 
 
+def r0_bins(r0: np.ndarray, width: float = 0.1) -> np.ndarray:
+    """Linear bins of the per-run R0, from 0 past the largest run.
+
+    A log axis, as the notebook drew it, is stretched to 1e-19 by a run whose seeds infect
+    almost no one, which hides every other run.
+
+    Args:
+        r0: Per-run R0 values.
+        width: Bin width.
+
+    Returns:
+        The bin edges.
+
+    Raises:
+        ValueError: When there are no runs.
+    """
+    if len(r0) == 0:
+        raise ValueError("no R0 values to bin")
+    top = np.ceil(float(np.max(r0)) / width) + 1
+    return np.arange(0, top + 1) * width
+
+
 def fig3(directory: Path, out_dir: Path) -> None:
     """Fig 3 (10 panels, as the notebook's last version) and Table 2."""
     _style()
@@ -290,8 +312,7 @@ def fig3(directory: Path, out_dir: Path) -> None:
         ax = fig.add_subplot(4, 3, i + 1)
         x = data[key][~np.isnan(data[key])]
         if key == "R0":
-            ax.hist(x, bins=max(len(np.unique(x)), 1), color=PALETTE[0])
-            ax.set_xscale("log")
+            ax.hist(x, bins=r0_bins(x).tolist(), rwidth=0.8, color=PALETTE[0])
         else:
             lo = int(np.floor(x.min())) if key == "serial" else 0
             ax.hist(
@@ -311,10 +332,8 @@ def fig3(directory: Path, out_dir: Path) -> None:
             ax.set_ylabel("Frequency")
         if i == 0:
             ax.legend()
-    fig.suptitle(
-        f"CovSyn after the corrections: {runs} first-outbreak runs, {len(data['latent']):,} cases",
-        y=1.0,
-    )
+    # The run and case counts go to the caption, as in the paper, not into the figure.
+    print(f"{runs} first-outbreak runs, {len(data['latent']):,} cases")
     plt.tight_layout()
     plt.subplots_adjust(hspace=0.3)
     fig.savefig(
@@ -982,11 +1001,8 @@ def fig6(directory: Path, out_dir: Path) -> None:
                     "covsyn_mean_in_cheng_95": bool(obs_lb[b] <= mean_a[b] <= obs_ub[b]),
                 }
             )
-    fig.suptitle(
-        f"CovSyn ({runs} Monte-Carlo runs of 100 index cases, scaled to 91 "
-        "symptomatic) against Cheng et al. 2020",
-        y=1.0,
-    )
+    # The run count goes to the caption, as in the paper, not into the figure.
+    print(f"{runs} Monte Carlo runs of 100 index cases, scaled to 91 symptomatic")
     plt.tight_layout()
     plt.subplots_adjust(hspace=0.3)
     fig.savefig(out_dir / "wu2025_fig6_cheng2020.png", dpi=200, bbox_inches="tight")
@@ -1287,6 +1303,159 @@ def fig7(directory: Path, out_dir: Path) -> None:
         )
 
 
+def scenario_observed_series(
+    seeds: Any, sources: Any, death_dates: dict[int, str], length: int = 365
+) -> tuple[np.ndarray, np.ndarray]:
+    """Daily confirmed cases and deaths of the local cases a seed scenario should reproduce.
+
+    The cases are those compare_first_wave.reference_local_cases links to the seeds; day 0 is
+    the infection date of the seeds on infection_day 0, the simulation's day 0.
+
+    Args:
+        seeds: The scenario's seed table (case_id, infection_day, infection_date).
+        sources: validation_reference/taiwan_local_case_sources.csv, read as strings.
+        death_dates: Death date by case id, for the cases that died.
+        length: Number of days in the series.
+
+    Returns:
+        Daily confirmed cases and daily deaths, each of the given length.
+    """
+    from covsyn.validation.compare_first_wave import reference_local_cases
+
+    day_zero = np.datetime64(
+        str(seeds.loc[seeds.infection_day.astype(int) == 0, "infection_date"].iloc[0]), "D"
+    )
+    confirmed = {int(r.id): r.confirmed for r in sources.itertuples()}
+    cases, deaths = np.zeros(length), np.zeros(length)
+    for case_id in reference_local_cases(seeds, sources):
+        for series, when in ((cases, confirmed.get(case_id)), (deaths, death_dates.get(case_id))):
+            if when is None or str(when).strip() in ("", "nan", "NaT"):
+                continue
+            day = int((np.datetime64(str(when)[:10], "D") - day_zero).astype(int))
+            if 0 <= day < length:
+                series[day] += 1
+    return cases, deaths
+
+
+def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28 * 6) -> None:
+    """Fig 7 of this study: a first-wave seed scenario against the local cases its seeds caused.
+
+    The paper compared every local case of the first outbreak with runs seeded by 28 cases and
+    aligned them by a fitted time shift. A seed scenario places each seed on its own infection
+    date, so no shift is needed, and the observed series holds only the local cases whose chain
+    of infection starts at one of the scenario's seeds.
+    """
+    from datetime import timedelta
+
+    import matplotlib.dates as mdates
+    import pandas as pd
+    from matplotlib.dates import DateFormatter
+
+    from covsyn.data_processing.rw_data_processing import transform_course_object_to_population_data
+    from covsyn.validation.compare_first_wave import SOURCES, reference_percentile
+
+    _style()
+    length = 365
+    seeds = pd.read_csv(seed_csv)
+    sources = pd.read_csv(SOURCES, dtype=str, keep_default_na=False)
+    individual = pd.read_excel(TAIWAN_XLSX, sheet_name="Individual Data")
+    death_dates = {
+        int(r.id): str(r.death_date)
+        for r in individual.itertuples()
+        if str(r.death_date).strip() not in ("", "nan", "NaT", "x")
+    }
+    obs_cases, obs_deaths = scenario_observed_series(seeds, sources, death_dates, length)
+    day_zero = np.datetime64(
+        str(seeds.loc[seeds.infection_day.astype(int) == 0, "infection_date"].iloc[0]), "D"
+    )
+    seed_daily = np.zeros(length)
+    for when in seeds.confirmed_date.dropna():
+        day = int((np.datetime64(str(when)[:10], "D") - day_zero).astype(int))
+        if 0 <= day < length:
+            seed_daily[day] += 1
+
+    case_rows, death_rows = [], []
+    for courses, contacts in iter_runs(directory):
+        courses, contacts = local_cases_only(courses, contacts)
+        if not courses:
+            case_rows.append(np.zeros(length))
+            death_rows.append(np.zeros(length))
+            continue
+        series = transform_course_object_to_population_data(
+            np.array(courses, dtype=object),
+            np.array(contacts, dtype=object),
+            time_limit=length - 1,
+            population_size=TAIWAN_POPULATION,
+        )
+        case_rows.append(np.asarray(series[4], dtype=float)[:length])
+        death_rows.append(np.asarray(series[10], dtype=float)[:length])
+    if not case_rows:
+        raise ValueError(f"no simulation runs in {directory}")
+    cum_cases = np.cumsum(np.array(case_rows), axis=1)[:, :days]
+    cum_deaths = np.cumsum(np.array(death_rows), axis=1)[:, :days]
+    obs_cum_cases = np.cumsum(obs_cases)[:days]
+    obs_cum_deaths = np.cumsum(obs_deaths)[:days]
+    cum_seeds = np.cumsum(seed_daily)[:days]
+
+    start = day_zero.astype(datetime)
+    plot_dates = [start + timedelta(days=d) for d in range(days)]
+    majors = [start + timedelta(days=28 * k) for k in range(days // 28 + 1)]
+    minors = [m + timedelta(days=7 * j) for m in majors[:-1] for j in range(1, 4)]
+
+    fig, ax = plt.subplots(figsize=(9.5, 6))
+    dates = np.array(plot_dates)
+    for obs, colour, marker, label in (
+        (obs_cum_cases, PALETTE[0], "*", "Observed local cases linked to the seeds"),
+        (obs_cum_deaths, PALETTE[2], "X", "Observed deaths among them"),
+    ):
+        ax.plot(dates, obs, ":", color=colour)
+        up = np.concatenate([[obs[0] > 0], np.diff(obs) > 0])
+        ax.plot(dates[up], obs[up], marker, color=colour, markersize=8, label=label)
+    for sim, colour, name in (
+        (cum_cases, PALETTE[0], "cases"),
+        (cum_deaths, PALETTE[2], "deaths"),
+    ):
+        ax.plot(dates, sim.mean(0), color=colour, label=f"CovSyn local {name}")
+        ax.fill_between(
+            dates,
+            *np.percentile(sim, [2.5, 97.5], axis=0),
+            color=colour,
+            alpha=0.3,
+            label=f"95% of CovSyn runs, {name}",
+        )
+    ax.plot(dates, cum_seeds, "--", color=PALETTE[3], label="Seed cases (confirmed)")
+    ax.set_xticks([mdates.date2num(d) for d in majors])
+    ax.set_xticks([mdates.date2num(d) for d in minors], minor=True)
+    ax.grid(True, which="major", linestyle="dotted", color="gray", alpha=0.7)
+    ax.set_xlim(start - timedelta(days=2), majors[-1] + timedelta(days=2))
+    ax.set_ylabel("Cumulative number of cases")
+    ax.legend(numpoints=1, loc="upper left", fontsize=8)
+    ax.xaxis.set_major_formatter(DateFormatter("%Y-%m-%d"))
+    ax.tick_params(axis="x", rotation=30)
+    plt.setp(ax.get_xticklabels(), ha="right")
+    plt.tight_layout()
+    name = f"fig7_first_wave_{seed_csv.stem}"
+    fig.savefig(out_dir / f"{name}.png", dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+    final = cum_cases[:, -1]
+    percentile = reference_percentile(final, int(obs_cum_cases[-1]))
+    row = {
+        "scenario": seed_csv.stem,
+        "runs": len(final),
+        "days": days,
+        "observed_local_cases": int(obs_cum_cases[-1]),
+        "covsyn_mean": round(float(final.mean()), 2),
+        "covsyn_p2.5": round(float(np.percentile(final, 2.5)), 2),
+        "covsyn_p97.5": round(float(np.percentile(final, 97.5)), 2),
+        "observed_percentile": None if percentile is None else round(percentile, 1),
+        "observed_deaths": int(obs_cum_deaths[-1]),
+        "covsyn_deaths_mean": round(float(cum_deaths[:, -1].mean()), 2),
+    }
+    _write_csv(out_dir / f"{name}.csv", [row])
+    print(row)
+
+
 def main() -> None:
     """Draw the figure named on the command line."""
     figure, source, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
@@ -1301,8 +1470,12 @@ def main() -> None:
         fig6(source, out)
     elif figure == "fig7":
         fig7(source, out)
+    elif figure == "fig7_scenario":
+        fig7_scenario(source, Path(sys.argv[4]), out)
     else:
-        raise SystemExit(f"unknown figure {figure}; use fig3, fig4, fig5, fig6 or fig7")
+        raise SystemExit(
+            f"unknown figure {figure}; use fig3, fig4, fig5, fig6, fig7 or fig7_scenario"
+        )
 
 
 if __name__ == "__main__":

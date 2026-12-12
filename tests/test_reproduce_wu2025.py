@@ -236,3 +236,54 @@ def test_fig7_local_filter_accepts_an_empty_run():
     from covsyn.figures.reproduce_wu2025 import local_cases_only
 
     assert local_cases_only([], []) == ([], [])
+
+
+def test_r0_bins_are_linear_from_zero_and_cover_every_run():
+    """A run with R0 near 0 must not stretch a log axis to 1e-19 (Fig 3, 2026-12-12)."""
+    bins = wu.r0_bins(np.array([1e-19, 0.4, 1.3, 2.75]))
+    assert bins[0] == 0
+    assert bins[-1] >= 2.75
+    assert np.allclose(np.diff(bins), 0.1)
+
+
+def test_r0_bins_of_identical_runs_still_give_one_bin():
+    """Equal R0 values give at least one bin around the value."""
+    bins = wu.r0_bins(np.array([1.0, 1.0]))
+    assert bins[0] <= 1.0 <= bins[-1]
+    assert len(bins) >= 2
+
+
+def test_r0_bins_of_no_runs_raise():
+    """Fig 3 without runs is an error, not an empty panel."""
+    with pytest.raises(ValueError):
+        wu.r0_bins(np.array([]))
+
+
+def test_scenario_observed_series_counts_the_linked_cases_from_day_zero():
+    """Fig 7 (our version) compares a seed scenario with the local cases its seeds caused.
+
+    Day 0 is the earliest seed infection; a case confirmed on day d adds one on day d, a death
+    one on its death day, and a case outside the chains is not counted.
+    """
+    import pandas as pd
+
+    seeds = pd.DataFrame({"case_id": [1, 19], "infection_day": [0, 12],
+                          "infection_date": ["2020-01-09", "2020-01-21"]})
+    sources = pd.DataFrame({"id": ["8", "19", "20", "99"],
+                            "infector_id": ["1", "", "19", ""],
+                            "confirmed": ["2020-01-28", "2020-02-03", "2020-02-15", "2020-02-01"]})
+    deaths = {19: "2020-02-15"}
+    cases, died = wu.scenario_observed_series(seeds, sources, deaths, length=60)
+    assert cases.sum() == 3
+    assert cases[19] == 1 and cases[25] == 1 and cases[37] == 1
+    assert died.sum() == 1 and died[37] == 1
+
+
+def test_scenario_observed_series_of_seeds_without_chains_is_empty():
+    """Seeds whose chains contain no reported local case give zero series."""
+    import pandas as pd
+
+    seeds = pd.DataFrame({"case_id": [5], "infection_day": [0], "infection_date": ["2020-01-09"]})
+    sources = pd.DataFrame({"id": ["8"], "infector_id": ["1"], "confirmed": ["2020-01-28"]})
+    cases, died = wu.scenario_observed_series(seeds, sources, {}, length=30)
+    assert cases.sum() == 0 and died.sum() == 0 and len(cases) == 30
