@@ -290,6 +290,31 @@ def r0_bins(r0: np.ndarray, width: float = 0.1) -> np.ndarray:
     return np.arange(0, top + 1) * width
 
 
+def fig3_xlim(x: np.ndarray, key: str) -> tuple[float, float]:
+    """The x range of a Fig 3 panel: the simulated values only.
+
+    A fixed 0-50 day axis, or one stretched to a reported interval, leaves most of a panel
+    empty; reported ranges beyond the simulated values are cut at the axis.
+
+    Args:
+        x: The simulated values of the panel.
+        key: The panel's quantity, as in literature_ranges().
+
+    Returns:
+        (left, right): R0 ends at its last 0.1 bin; a period ends half a day past its largest
+        value, the edge of its last 1-day bin.
+
+    Raises:
+        ValueError: When there are no values.
+    """
+    if len(x) == 0:
+        raise ValueError(f"no simulated values for {key}")
+    if key == "R0":
+        return 0, float(r0_bins(x)[-1])
+    left = int(np.floor(x.min())) if key == "serial" else (1 if key == "latent" else 0)
+    return left, int(np.nanmax(x)) + 0.5
+
+
 def fig3(directory: Path, out_dir: Path) -> None:
     """Fig 3 (10 panels, as the notebook's last version) and Table 2."""
     _style()
@@ -322,11 +347,11 @@ def fig3(directory: Path, out_dir: Path) -> None:
                 color=PALETTE[0],
                 label="Simulation",
             )
-            ax.set_xlim(lo if key == "serial" else (1 if key == "latent" else 0), 50)
         ax.axvline(np.mean(x), color="k", linestyle="dashed", linewidth=2, label="Simulation mean")
         mean_lo, mean_hi, ci_lo, ci_hi = lit[key]
         ax.axvspan(mean_lo, mean_hi, alpha=0.3, color=PALETTE[3], label="Reported mean")
         ax.axvspan(ci_lo, ci_hi, alpha=0.3, color=PALETTE[1], label="Reported 95% CI")
+        ax.set_xlim(*fig3_xlim(x, key))  # after axvspan, which would widen the axis
         ax.set_xlabel(label)
         if i % 3 == 0:
             ax.set_ylabel("Frequency")

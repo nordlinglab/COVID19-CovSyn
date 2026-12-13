@@ -259,6 +259,25 @@ def test_r0_bins_of_no_runs_raise():
         wu.r0_bins(np.array([]))
 
 
+def test_fig3_axis_ends_at_the_simulated_data_not_at_50_days():
+    """The x axis covers the simulated values; reported ranges beyond it are cut (2026-12-13)."""
+    assert wu.fig3_xlim(np.array([0.0, 3.0, 12.0]), "incubation") == (0, 12.5)
+    assert wu.fig3_xlim(np.array([2.0, 9.0]), "latent") == (1, 9.5)
+    assert wu.fig3_xlim(np.array([-4.0, 0.0, 19.0]), "serial") == (-4, 19.5)
+
+
+def test_fig3_r0_axis_ends_at_the_last_r0_bin():
+    """R0 is binned at 0.1, so its axis ends at the last bin edge, not at the reported 12.3."""
+    x = np.array([0.0, 0.3, 1.04])
+    assert wu.fig3_xlim(x, "R0") == (0, float(wu.r0_bins(x)[-1]))
+
+
+def test_fig3_xlim_of_no_values_raises():
+    """A panel without values is an error, not an empty axis."""
+    with pytest.raises(ValueError):
+        wu.fig3_xlim(np.array([]), "latent")
+
+
 def test_scenario_observed_series_counts_the_linked_cases_from_day_zero():
     """Fig 7 (our version) compares a seed scenario with the local cases its seeds caused.
 
