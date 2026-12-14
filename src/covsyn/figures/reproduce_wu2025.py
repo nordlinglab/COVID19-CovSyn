@@ -60,6 +60,8 @@ import numpy as np  # noqa: E402
 import seaborn  # noqa: E402
 
 PALETTE = seaborn.color_palette()
+# Fig 7 of Wu & Nordling (2025): blue cases, red deaths, an orange dashed line for the seeds.
+FIG7_COLOURS = {"cases": PALETTE[0], "deaths": PALETTE[3], "seeds": PALETTE[1]}
 STYLE = Path("rw_visualization.mplstyle")
 SYNTHETIC_DATA_NOTEBOOK = Path("plot_result/plot_synthetic_data.ipynb")
 TAIWAN_XLSX = Path("data/structured_course_of_disease_data/figshare_taiwan_covid.xlsx")
@@ -1362,6 +1364,25 @@ def scenario_observed_series(
     return cases, deaths
 
 
+def scenario_seed_series(seeds: Any, length: int) -> np.ndarray:
+    """Daily infections of a scenario's seeds, on the simulation's days.
+
+    The earlier paper's Fig 7 draws the seeds by infection date ("Source infected cases").
+
+    Args:
+        seeds: The scenario's seed table, with an integer infection_day per seed.
+        length: Number of days in the series.
+
+    Returns:
+        The number of seeds infected on each day; seeds outside [0, length) are left out.
+    """
+    daily = np.zeros(length)
+    for day in seeds.infection_day.astype(int):
+        if 0 <= day < length:
+            daily[day] += 1
+    return daily
+
+
 def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28 * 6) -> None:
     """Fig 7 of this study: a first-wave seed scenario against the local cases its seeds caused.
 
@@ -1393,11 +1414,7 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
     day_zero = np.datetime64(
         str(seeds.loc[seeds.infection_day.astype(int) == 0, "infection_date"].iloc[0]), "D"
     )
-    seed_daily = np.zeros(length)
-    for when in seeds.confirmed_date.dropna():
-        day = int((np.datetime64(str(when)[:10], "D") - day_zero).astype(int))
-        if 0 <= day < length:
-            seed_daily[day] += 1
+    seed_daily = scenario_seed_series(seeds, length)
 
     case_rows, death_rows = [], []
     for courses, contacts in iter_runs(directory):
@@ -1429,26 +1446,27 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
 
     fig, ax = plt.subplots(figsize=(9.5, 6))
     dates = np.array(plot_dates)
-    for obs, colour, marker, label in (
-        (obs_cum_cases, PALETTE[0], "*", "Observed local cases linked to the seeds"),
-        (obs_cum_deaths, PALETTE[2], "X", "Observed deaths among them"),
+    # Same layers, order, markers and legend as the earlier paper's Fig 7.
+    for obs, key, marker, label in (
+        (obs_cum_cases, "cases", "*", "Observed local confirmed cases"),
+        (obs_cum_deaths, "deaths", "X", "Observed local deaths"),
     ):
-        ax.plot(dates, obs, ":", color=colour)
+        ax.plot(dates, obs, ":", color=FIG7_COLOURS[key])
         up = np.concatenate([[obs[0] > 0], np.diff(obs) > 0])
-        ax.plot(dates[up], obs[up], marker, color=colour, markersize=8, label=label)
-    for sim, colour, name in (
-        (cum_cases, PALETTE[0], "cases"),
-        (cum_deaths, PALETTE[2], "deaths"),
+        ax.plot(dates[up], obs[up], marker, color=FIG7_COLOURS[key], markersize=8, label=label)
+    for sim, key, name in (
+        (cum_cases, "cases", "confirmed cases"),
+        (cum_deaths, "deaths", "deaths"),
     ):
-        ax.plot(dates, sim.mean(0), color=colour, label=f"CovSyn local {name}")
+        ax.plot(dates, sim.mean(0), color=FIG7_COLOURS[key], label=f"CovSyn local {name}")
         ax.fill_between(
             dates,
             *np.percentile(sim, [2.5, 97.5], axis=0),
-            color=colour,
+            color=FIG7_COLOURS[key],
             alpha=0.3,
-            label=f"95% of CovSyn runs, {name}",
+            label=f"95% CI for CovSyn {key}",
         )
-    ax.plot(dates, cum_seeds, "--", color=PALETTE[3], label="Seed cases (confirmed)")
+    ax.plot(dates, cum_seeds, "--", color=FIG7_COLOURS["seeds"], label="Source infected cases")
     ax.set_xticks([mdates.date2num(d) for d in majors])
     ax.set_xticks([mdates.date2num(d) for d in minors], minor=True)
     ax.grid(True, which="major", linestyle="dotted", color="gray", alpha=0.7)

@@ -306,3 +306,33 @@ def test_scenario_observed_series_of_seeds_without_chains_is_empty():
     sources = pd.DataFrame({"id": ["8"], "infector_id": ["1"], "confirmed": ["2020-01-28"]})
     cases, died = wu.scenario_observed_series(seeds, sources, {}, length=30)
     assert cases.sum() == 0 and died.sum() == 0 and len(cases) == 30
+
+
+def test_scenario_seed_series_counts_seeds_on_their_infection_day():
+    """The dashed line of the earlier paper's Fig 7 shows the seeds' infections."""
+    import pandas as pd
+
+    seeds = pd.DataFrame({"infection_day": [0, 0, 3], "confirmed_date": ["", "", ""]})
+    daily = wu.scenario_seed_series(seeds, 6)
+    assert daily.tolist() == [2, 0, 0, 1, 0, 0]
+
+
+def test_scenario_seed_series_drops_seeds_outside_the_window():
+    """Seeds before day 0 or after the window are not drawn."""
+    import pandas as pd
+
+    seeds = pd.DataFrame({"infection_day": [-1, 2, 9]})
+    assert wu.scenario_seed_series(seeds, 5).tolist() == [0, 0, 1, 0, 0]
+
+
+def test_scenario_seed_series_of_no_seeds_is_empty():
+    """A scenario without seeds gives a zero line."""
+    import pandas as pd
+
+    assert wu.scenario_seed_series(pd.DataFrame({"infection_day": []}), 3).tolist() == [0, 0, 0]
+
+
+def test_fig7_colours_follow_the_earlier_paper():
+    """Blue cases, red deaths and an orange line for the seeds, as in Wu & Nordling (2025)."""
+    expected = {"cases": wu.PALETTE[0], "deaths": wu.PALETTE[3], "seeds": wu.PALETTE[1]}
+    assert wu.FIG7_COLOURS == expected
