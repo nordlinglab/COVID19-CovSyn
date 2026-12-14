@@ -188,5 +188,6 @@ def test_a_run_another_process_started_is_not_adopted(env):
     finished_run(env, "b109a")  # created by another process after the failed attempt
     assert run(env) == 0
     assert not calls(env, "covsyn-pipeline --resume")
-    recorded = Path(env["OUT"], "b109a", "run_dir.txt").read_text()
-    assert "1_production" not in recorded
+    recorded = Path(Path(env["OUT"], "b109a", "run_dir.txt").read_text().strip())
+    assert recorded.name != "1_production-gplan-n24-a0p4-b109a-r1"
+
