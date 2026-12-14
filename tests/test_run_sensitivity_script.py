@@ -226,3 +226,11 @@ def test_a_recorded_run_this_step_did_not_start_stops_the_run(env):
     Path(env["OUT"], "b109a", "run_dir.txt").write_text(f"{foreign}\n")
     assert run(env) != 0
     assert "not started by" in Path(env["OUT"], "run.log").read_text()
+
+
+def test_every_recalibration_stop_says_to_start_a_new_out(env):
+    """Moving a step away leaves its DONE line and dependent results; only a new OUT is safe."""
+    text = SCRIPT.read_text()
+    stops = [line for line in text.splitlines() if 'note "FAILED $name' in line]
+    assert stops and all("new OUT" in line or "did not finish" in line for line in stops)
+    assert "move" not in text

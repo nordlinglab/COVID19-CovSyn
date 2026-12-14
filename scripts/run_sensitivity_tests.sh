@@ -99,26 +99,27 @@ fi
 # configuration of the first attempt, and every rerun, a finished step's too, stops when the
 # configuration differs. A step directory without config.sha256 was begun by an earlier version
 # of this script, whose run and configuration cannot be checked, so it stops the run as well.
-# The finished run is recorded in run_dir.txt.
+# Each stop asks for a new OUT, as later steps' DONE lines and checklists depend on this step's
+# run. The finished run is recorded in run_dir.txt.
 recalibrate() {
   local name=$1 d=$OUT/$1 run
   shift
   if [ -d "$d" ] && [ ! -f "$d/config.sha256" ]; then
-    note "FAILED $name: $d was begun by an earlier version of this script; move it away"
+    note "FAILED $name: $d was begun by an earlier version of this script; start again with a new OUT"
     exit 1
   fi
   sens config "$(one "$VISIT_CONFIGS"/production-*-visit-r1.toml)" "$d/config.toml" \
     --name "production-gplan-n24-a0p4-$name-r1" --hospital-rules b109a "$@"
   if [ -f "$d/config.sha256" ]; then
     (cd "$d" && shasum -a 256 -c config.sha256 > /dev/null 2>&1) || {
-      note "FAILED $name: configuration changed since the first attempt; move $d away"
+      note "FAILED $name: configuration changed since the first attempt; start again with a new OUT"
       exit 1
     }
   fi
   (cd "$d" && shasum -a 256 config.toml > config.sha256)
   run=$(own_run "$d")
   if [ -s "$d/run_dir.txt" ] && [ "$(cat "$d/run_dir.txt")" != "$run" ]; then
-    note "FAILED $name: $(cat "$d/run_dir.txt") was not started by $d; move it away"
+    note "FAILED $name: $(cat "$d/run_dir.txt") was not started by $d; start again with a new OUT"
     exit 1
   fi
   done_step "$name" && return 0
@@ -128,7 +129,7 @@ recalibrate() {
       run=$(own_run "$d")
     elif ! grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null; then
       uv run covsyn-pipeline --resume "$(basename "$run")" >> "$d/pipeline.log" 2>&1 || {
-        note "FAILED $name: could not resume $(basename "$run"); move $d away to start anew"
+        note "FAILED $name: could not resume $(basename "$run"); start again with a new OUT"
         exit 1
       }
     fi
