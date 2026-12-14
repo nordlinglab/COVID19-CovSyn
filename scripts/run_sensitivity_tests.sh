@@ -94,15 +94,29 @@ if ! done_step b109; then
 fi
 
 # name, configuration flags...: a run-1 recalibration under the revisit rule, its closure refit.
+# The run directory is recorded in run_dir.txt once the pipeline has finished, so a rerun reuses
+# it; an unfinished run of the same name is resumed, as the original study scripts did.
 recalibrate() {
-  local name=$1 d=$OUT/$1 run
+  local name=$1 d=$OUT/$1 config_name run=""
   shift
   done_step "$name" && return 0
-  sens config "$(one "$VISIT_CONFIGS"/production-*-visit-r1.toml)" "$d/config.toml" \
-    --name "production-gplan-n24-a0p4-$name-r1" --hospital-rules b109a "$@"
-  uv run covsyn-pipeline --config "$d/config.toml" > "$d/pipeline.log" 2>&1
-  run=$(one results/models/*_production-gplan-n24-a0p4-"$name"-r1)
-  echo "$run" > "$d/run_dir.txt"
+  config_name=production-gplan-n24-a0p4-$name-r1
+  if [ ! -s "$d/run_dir.txt" ]; then
+    sens config "$(one "$VISIT_CONFIGS"/production-*-visit-r1.toml)" "$d/config.toml" \
+      --name "$config_name" --hospital-rules b109a "$@"
+    # shellcheck disable=SC2012  # run ids start with a timestamp, so ls sorts them by start
+    run=$(ls -d results/models/*_"$config_name" 2>/dev/null | tail -1 || true)
+    if [ -n "$run" ] && ! grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null; then
+      uv run covsyn-pipeline --resume "$(basename "$run")" >> "$d/pipeline.log" 2>&1
+    elif [ -z "$run" ]; then
+      uv run covsyn-pipeline --config "$d/config.toml" >> "$d/pipeline.log" 2>&1
+    fi
+    # shellcheck disable=SC2012
+    run=$(ls -d results/models/*_"$config_name" 2>/dev/null | tail -1 || true)
+    grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null || { note "FAILED $name (pipeline)"; exit 1; }
+    echo "$PWD/$run" > "$d/run_dir.txt"
+  fi
+  run=$(cat "$d/run_dir.txt")
   uv run covsyn-closure-refit "$d/closure" 20 "$run/selected/firefly_best.txt" > "$d/closure.log" 2>&1
   note "DONE $name"
 }
@@ -118,7 +132,8 @@ cal_age() { one "$(dirname "$(dirname "$(cat "$OUT/$1/run_dir.txt")")")"/tables/
 
 # B109 A: recalibration of run 1 under the revisit rule, judged on stream 293.
 recalibrate b109a
-plain_check s293_C 293 "$OUT/b109a/closure/r1_fit/param" "$(cal_age b109a)" b109a
+age_c=$(cal_age b109a)
+plain_check s293_C 293 "$OUT/b109a/closure/r1_fit/param" "$age_c" b109a
 plain_check s293_N 293 "$MAIN_VECTORS/r1_fit/param" "$(main_age 1)" ""
 plain_check s293_A0 293 "$VISIT_VECTORS/r1_fit/param" "$(visit_age 1)" b109a
 sens judge rules "$OUT"/s293_{C,N,A0}/checks.json > "$OUT/b109a_judge.txt"
@@ -131,17 +146,18 @@ if ! done_step b111; then
     > "$OUT/b111.closure.log" 2>&1
   note "DONE b111"
 fi
-plain_check s294_H 294 "$OUT/b111/closure/r1_fit/param" "$(cal_age b109a)" b109a
+plain_check s294_H 294 "$OUT/b111/closure/r1_fit/param" "$age_c" b109a
 plain_check s294_N 294 "$MAIN_VECTORS/r1_fit/param" "$(main_age 1)" ""
 plain_check s294_A0 294 "$VISIT_VECTORS/r1_fit/param" "$(visit_age 1)" b109a
-plain_check s294_C 294 "$OUT/b109a/closure/r1_fit/param" "$(cal_age b109a)" b109a
+plain_check s294_C 294 "$OUT/b109a/closure/r1_fit/param" "$age_c" b109a
 sens judge rules "$OUT"/s294_{H,N,A0}/checks.json > "$OUT/b111_judge.txt"
 
 # B112 option b: recalibration without the Cheng health care attack rates, stream 295.
 recalibrate b109a-hcomit --omit-cheng-health-care-attack
-plain_check s295_B 295 "$OUT/b109a-hcomit/closure/r1_fit/param" "$(cal_age b109a-hcomit)" b109a
+age_b=$(cal_age b109a-hcomit)
+plain_check s295_B 295 "$OUT/b109a-hcomit/closure/r1_fit/param" "$age_b" b109a
 plain_check s295_N 295 "$MAIN_VECTORS/r1_fit/param" "$(main_age 1)" ""
 plain_check s295_A0 295 "$VISIT_VECTORS/r1_fit/param" "$(visit_age 1)" b109a
-plain_check s295_C 295 "$OUT/b109a/closure/r1_fit/param" "$(cal_age b109a)" b109a
+plain_check s295_C 295 "$OUT/b109a/closure/r1_fit/param" "$age_c" b109a
 sens judge rules "$OUT"/s295_{B,N,A0}/checks.json --require-pass > "$OUT/b112_judge.txt"
 note "SENSITIVITY.ALL.DONE"

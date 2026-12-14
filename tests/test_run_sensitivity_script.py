@@ -1,0 +1,133 @@
+# Copyright 2026 Lee Cheng Jui <rexlee871221@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""scripts/run_sensitivity_tests.sh, with every CovSyn command replaced by a stub.
+
+The stubs write the files each step reads, so the tests check the script's control flow: that
+a rerun resumes a recalibration instead of starting a second one, and that a missing input stops
+the run before any simulation that needs it.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_sensitivity_tests.sh"
+
+UV_STUB = r"""#!/usr/bin/env bash
+# Stub of `uv run <command> ...`: write what the real command would, log the call.
+shift  # "run"
+echo "$*" >> "$CALLS"
+cmd=$1; shift
+case $cmd in
+  covsyn-sensitivity)
+    sub=$1; shift
+    case $sub in
+      vector) mkdir -p "$2/param"; touch "$2/param/firefly_best.txt" ;;
+      checklist) mkdir -p "$2"; echo '{"checks": []}' > "$2/checks.json" ;;
+      config) mkdir -p "$(dirname "$2")"; grep -o 'production-[a-z0-9-]*' <<< "$*" | tail -1 > "$2" ;;
+      *) echo "$sub output" ;;
+    esac ;;
+  covsyn-pipeline)
+    name=$(cat "$2")
+    [ "${FAIL_PIPELINE:-}" = 1 ] && exit 1
+    d=results/models/$(date +%s%N)_$name; mkdir -p "$d/selected" "results/tables/1_$name"
+    touch "$d/selected/firefly_best.txt" "results/tables/1_$name/age_rr_independent.json"
+    echo "ALL DONE" > "$d/pipeline.log" ;;
+  covsyn-closure-refit)
+    [ "${FAIL_CLOSURE:-}" = 1 ] && exit 1
+    mkdir -p "$1/r1_fit/param"; touch "$1/r1_fit/param/firefly_best.txt" ;;
+  covsyn-health-care-refit) mkdir -p "$2/param"; touch "$2/param/firefly_best.txt" ;;
+esac
+"""
+
+
+@pytest.fixture
+def env(tmp_path):
+    """Inputs laid out as on the Mac, stub uv and git on PATH, and a CovSyn root to run in."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "uv").write_text(UV_STUB)
+    (bin_dir / "git").write_text("#!/usr/bin/env bash\necho abc1234\n")
+    for f in bin_dir.iterdir():
+        f.chmod(0o755)
+    for r in range(1, 6):
+        for root in ("visit", "main"):
+            p = tmp_path / root / f"r{r}_fit" / "param"
+            p.mkdir(parents=True)
+            (p / "firefly_best.txt").write_text("0 1 2\n")
+        t = tmp_path / "vtables" / f"x_production-gplan-n24-a0p4-visit-r{r}"
+        t.mkdir(parents=True)
+        (t / "age_rr_independent.json").write_text("{}")
+    m = tmp_path / "mtables" / "y_production-gplan-n24-a0p4-r1"
+    m.mkdir(parents=True)
+    (m / "age_rr_independent.json").write_text("{}")
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "production-gplan-n24-a0p4-visit-r1.toml").write_text("")
+    root = tmp_path / "covsyn"
+    root.mkdir()
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "CALLS": str(tmp_path / "calls.txt"),
+        "OUT": str(tmp_path / "out"),
+        "VISIT_VECTORS": str(tmp_path / "visit"),
+        "VISIT_TABLES": str(tmp_path / "vtables"),
+        "VISIT_CONFIGS": str(tmp_path / "configs"),
+        "MAIN_VECTORS": str(tmp_path / "main"),
+        "MAIN_TABLES": str(tmp_path / "mtables"),
+        "ROOT": str(root),
+    }
+
+
+def run(env, **extra):
+    """Run the script in the CovSyn root; return its exit code."""
+    return subprocess.run(
+        ["bash", str(SCRIPT)], cwd=env["ROOT"], env={**env, **extra}, capture_output=True
+    ).returncode
+
+
+def calls(env, command):
+    """The calls of one stubbed command."""
+    lines = Path(env["CALLS"]).read_text().splitlines()
+    return [c for c in lines if c.startswith(command)]
+
+
+def test_a_full_run_reaches_the_end(env):
+    """Every step runs once, and the log ends with the done marker."""
+    assert run(env) == 0
+    assert Path(env["OUT"], "run.log").read_text().splitlines()[-1].endswith("SENSITIVITY.ALL.DONE")
+    assert len(calls(env, "covsyn-pipeline")) == 2
+
+
+def test_a_rerun_after_a_failed_closure_refit_does_not_calibrate_again(env):
+    """A finished calibration is reused; only the closure refit is repeated."""
+    assert run(env, FAIL_CLOSURE="1") != 0
+    assert run(env) == 0
+    assert len(calls(env, "covsyn-pipeline")) == 2  # b109a once, b109a-hcomit once
+    assert len(list(Path(env["ROOT"], "results", "models").iterdir())) == 2
+
+
+def test_a_rerun_of_a_finished_run_starts_nothing(env):
+    """A second invocation with the same OUT repeats no simulation and no calibration."""
+    assert run(env) == 0
+    before = len(Path(env["CALLS"]).read_text().splitlines())
+    assert run(env) == 0
+    after = Path(env["CALLS"]).read_text().splitlines()[before:]
+    assert not [c for c in after if c.split()[:2] in (["covsyn-sensitivity", "checklist"],
+                                                       ["covsyn-pipeline", "--config"])]
+
+
+def test_a_missing_calibration_table_stops_before_its_checklists(env, tmp_path):
+    """Without the recalibration's age risk ratio file, no checklist runs with an empty path."""
+    stub = Path(env["PATH"].split(":")[0], "uv")
+    stub.write_text(stub.read_text().replace(
+        'touch "$d/selected/firefly_best.txt" "results/tables/1_$name/age_rr_independent.json"',
+        'touch "$d/selected/firefly_best.txt"'))
+    assert run(env) != 0
+    assert not [c for c in calls(env, "covsyn-sensitivity checklist") if "--age-rr  " in c + " "
+                or c.rstrip().endswith("--age-rr")]
+    assert not Path(env["OUT"], "s293_C").exists()
