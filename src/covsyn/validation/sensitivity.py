@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -87,6 +88,25 @@ def checklist(args: argparse.Namespace) -> None:
     run([sys.executable, "-m", "covsyn.validation.verify_phase_d", *outputs, str(checks)], env=env)
 
 
+def set_key(text: str, table: str, key: str, value: str, comment: str) -> str | None:
+    """Set key = value in [table] of a TOML text, keeping everything else.
+
+    Returns:
+        The new text, or None when the text has no [table].
+    """
+    header = re.search(rf"(?m)^\[{re.escape(table)}\][ \t]*(#.*)?$", text)
+    if header is None:
+        return None
+    nxt = re.search(r"(?m)^\[", text[header.end():])
+    end = header.end() + (nxt.start() if nxt else len(text) - header.end())
+    body = text[header.end():end]
+    line = f"{key} = {value}   # {comment}"
+    body, replaced = re.subn(rf"(?m)^{re.escape(key)}[ \t]*=.*$", line, body)
+    if not replaced:
+        body = f"\n{line}" + body
+    return text[:header.end()] + body + text[end:]
+
+
 def config(args: argparse.Namespace) -> None:
     """Write a recalibration configuration from the base run's."""
     text = args.base.read_text()
@@ -94,10 +114,20 @@ def config(args: argparse.Namespace) -> None:
     if not renamed:
         sys.exit(f"{args.base} has no config_name to replace")
     if args.omit_cheng_health_care_attack:
-        text = re.sub(r"(?m)^\[optimise\]$",
-                      '[optimise]\ncheng_health_care_attack = "omitted"   # B112 option b', text)
+        changed = set_key(text, "optimise", "cheng_health_care_attack", '"omitted"',
+                          "B112 option b")
+        if changed is None:
+            sys.exit(f"{args.base} has no [optimise] table to omit the Cheng term in")
+        text = changed
     if args.hospital_rules:
-        text += f'\n[model]\nhospital_rules = "{args.hospital_rules}"   # B109 A\n'
+        value = f'"{args.hospital_rules}"'
+        changed = set_key(text, "model", "hospital_rules", value, "B109 A")
+        text = changed if changed is not None else (
+            text + f"\n[model]\nhospital_rules = {value}   # B109 A\n")
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        sys.exit(f"the configuration written from {args.base} is not valid TOML: {e}")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text)
 

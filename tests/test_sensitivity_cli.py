@@ -150,3 +150,50 @@ def test_checklist_skips_a_finished_run(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "run", lambda cmd, env=None: calls.append(cmd))
     cli.main(["checklist", "p", str(tmp_path / "out"), "--stream", "1", "--age-rr", "a"])
     assert calls == []
+
+
+def test_config_sets_hospital_rules_inside_an_existing_model_table(tmp_path):
+    """A base with [model] (as default.toml has) must not get a second [model] table."""
+    base = tmp_path / "base.toml"
+    base.write_text(BASE_TOML + '\n[model]\nicu_infectious = "model"\nhospital_rules = "b103"\n')
+    out = tmp_path / "out.toml"
+    cli.main(["config", str(base), str(out), "--name", "x", "--hospital-rules", "b109a"])
+    t = tomllib.loads(out.read_text())
+    assert t["model"] == {"icu_infectious": "model", "hospital_rules": "b109a"}
+
+
+def test_config_adds_hospital_rules_to_a_model_table_without_it(tmp_path):
+    """An existing [model] without the key gets it."""
+    base = tmp_path / "base.toml"
+    base.write_text(BASE_TOML + '\n[model]\nicu_infectious = "model"\n')
+    out = tmp_path / "out.toml"
+    cli.main(["config", str(base), str(out), "--name", "x", "--hospital-rules", "b109a"])
+    assert tomllib.loads(out.read_text())["model"]["hospital_rules"] == "b109a"
+
+
+def test_config_omits_the_term_under_an_optimise_header_with_a_comment(tmp_path):
+    """'[optimise]   # note' is still the optimise table."""
+    base = tmp_path / "base.toml"
+    base.write_text(BASE_TOML.replace("[optimise]", "[optimise]   # Task 10"))
+    out = tmp_path / "out.toml"
+    cli.main(["config", str(base), str(out), "--name", "x", "--omit-cheng-health-care-attack"])
+    assert tomllib.loads(out.read_text())["optimise"]["cheng_health_care_attack"] == "omitted"
+
+
+def test_config_replaces_an_existing_cheng_setting(tmp_path):
+    """A base that already sets the term is changed, not given a duplicate key."""
+    base = tmp_path / "base.toml"
+    charged = 'stream = 5\ncheng_health_care_attack = "charged"'
+    base.write_text(BASE_TOML.replace("stream = 5", charged))
+    out = tmp_path / "out.toml"
+    cli.main(["config", str(base), str(out), "--name", "x", "--omit-cheng-health-care-attack"])
+    assert tomllib.loads(out.read_text())["optimise"]["cheng_health_care_attack"] == "omitted"
+
+
+def test_config_without_an_optimise_table_cannot_omit_the_term(tmp_path):
+    """Nothing to change must stop the run, not calibrate with the term still charged."""
+    base = tmp_path / "base.toml"
+    base.write_text('config_name = "a"\n')
+    with pytest.raises(SystemExit, match="optimise"):
+        cli.main(["config", str(base), str(tmp_path / "o.toml"), "--name", "x",
+                  "--omit-cheng-health-care-attack"])
