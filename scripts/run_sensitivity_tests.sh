@@ -110,6 +110,11 @@ recalibrate() {
       note "FAILED $name: configuration changed since ${run:-the first attempt}; move $d away to start anew"
       exit 1
     fi
+    if [ -n "$run" ] && [ ! -f "$d/config.sha256" ]; then
+      note "FAILED $name: $(basename "$run") has no pinned configuration; check its pipeline.toml"
+      note "  against $d/config.toml and write config.sha256 there, or move $d away"
+      exit 1
+    fi
     (cd "$d" && shasum -a 256 config.toml > config.sha256)
     if [ -z "$run" ]; then
       uv run covsyn-pipeline --config "$d/config.toml" >> "$d/pipeline.log" 2>&1 || true

@@ -191,3 +191,11 @@ def test_a_run_another_process_started_is_not_adopted(env):
     recorded = Path(Path(env["OUT"], "b109a", "run_dir.txt").read_text().strip())
     assert recorded.name != "1_production-gplan-n24-a0p4-b109a-r1"
 
+
+def test_a_run_without_a_pinned_configuration_is_not_resumed(env):
+    """A run begun by an earlier script version has no checksum; its configuration is unknown."""
+    assert run(env, FAIL_PIPELINE="1") != 0
+    Path(env["OUT"], "b109a", "config.sha256").unlink()
+    assert run(env) != 0
+    assert "no pinned configuration" in Path(env["OUT"], "run.log").read_text()
+    assert not calls(env, "covsyn-pipeline --resume")
