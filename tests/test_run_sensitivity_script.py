@@ -28,14 +28,22 @@ case $cmd in
     case $sub in
       vector) mkdir -p "$2/param"; touch "$2/param/firefly_best.txt" ;;
       checklist) mkdir -p "$2"; echo '{"checks": []}' > "$2/checks.json" ;;
-      config) mkdir -p "$(dirname "$2")"; grep -o 'production-[a-z0-9-]*' <<< "$*" | tail -1 > "$2" ;;
+      config)
+        mkdir -p "$(dirname "$2")"
+        grep -o 'production-[a-z0-9-]*' <<< "$*" | tail -1 > "$2" ;;
       *) echo "$sub output" ;;
     esac ;;
   covsyn-pipeline)
-    name=$(cat "$2")
-    [ "${FAIL_PIPELINE:-}" = 1 ] && exit 1
-    d=results/models/$(date +%s%N)_$name; mkdir -p "$d/selected" "results/tables/1_$name"
-    touch "$d/selected/firefly_best.txt" "results/tables/1_$name/age_rr_independent.json"
+    if [ "$1" = --resume ]; then
+      [ "${FAIL_RESUME:-}" = 1 ] && exit 1
+      d=results/models/$2
+    else
+      id=$(date +%s%N)_$(cat "$2"); d=results/models/$id
+      mkdir -p "$d/selected" "results/tables/$id"
+      touch "$d/selected/firefly_best.txt"
+      [ "${NO_TABLE:-}" = 1 ] || touch "results/tables/$id/age_rr_independent.json"
+      [ "${FAIL_PIPELINE:-}" = 1 ] && exit 1
+    fi
     echo "ALL DONE" > "$d/pipeline.log" ;;
   covsyn-closure-refit)
     [ "${FAIL_CLOSURE:-}" = 1 ] && exit 1
@@ -121,13 +129,43 @@ def test_a_rerun_of_a_finished_run_starts_nothing(env):
                                                        ["covsyn-pipeline", "--config"])]
 
 
-def test_a_missing_calibration_table_stops_before_its_checklists(env, tmp_path):
+def test_a_missing_calibration_table_stops_before_its_checklists(env):
     """Without the recalibration's age risk ratio file, no checklist runs with an empty path."""
-    stub = Path(env["PATH"].split(":")[0], "uv")
-    stub.write_text(stub.read_text().replace(
-        'touch "$d/selected/firefly_best.txt" "results/tables/1_$name/age_rr_independent.json"',
-        'touch "$d/selected/firefly_best.txt"'))
-    assert run(env) != 0
-    assert not [c for c in calls(env, "covsyn-sensitivity checklist") if "--age-rr  " in c + " "
-                or c.rstrip().endswith("--age-rr")]
+    assert run(env, NO_TABLE="1") != 0
     assert not Path(env["OUT"], "s293_C").exists()
+
+
+def finished_run(env, name):
+    """A finished calibration of the same name left in results/ by an earlier study."""
+    run_id = f"1_production-gplan-n24-a0p4-{name}-r1"
+    d = Path(env["ROOT"], "results", "models", run_id)
+    (d / "selected").mkdir(parents=True)
+    (d / "pipeline.log").write_text("ALL DONE\n")
+    t = Path(env["ROOT"], "results", "tables", run_id)
+    t.mkdir(parents=True)
+    (t / "age_rr_independent.json").write_text("{}")
+
+
+def test_an_earlier_run_of_the_same_name_is_neither_reused_nor_a_blocker(env):
+    """A run this OUT did not start may come from another configuration; calibrate anew."""
+    finished_run(env, "b109a")
+    finished_run(env, "b109a-hcomit")
+    assert run(env) == 0
+    assert len([c for c in calls(env, "covsyn-pipeline --config")]) == 2
+    assert not calls(env, "covsyn-pipeline --resume")
+
+
+def test_an_interrupted_calibration_of_this_out_is_resumed(env):
+    """The run this OUT started and did not finish is resumed, not started again."""
+    assert run(env, FAIL_PIPELINE="1") != 0
+    assert run(env) == 0
+    assert len(calls(env, "covsyn-pipeline --config")) == 2  # b109a once, then b109a-hcomit
+    assert len(calls(env, "covsyn-pipeline --resume")) == 1
+
+
+def test_a_resume_that_fails_names_the_run_in_the_log(env):
+    """A run that cannot be resumed is reported with its id."""
+    assert run(env, FAIL_PIPELINE="1") != 0
+    assert run(env, FAIL_RESUME="1") != 0
+    log = Path(env["OUT"], "run.log").read_text()
+    assert "could not resume" in log and "production-gplan-n24-a0p4-b109a-r1" in log

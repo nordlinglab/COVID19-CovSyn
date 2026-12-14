@@ -94,31 +94,42 @@ if ! done_step b109; then
 fi
 
 # name, configuration flags...: a run-1 recalibration under the revisit rule, its closure refit.
-# The run directory is recorded in run_dir.txt once the pipeline has finished, so a rerun reuses
-# it; an unfinished run of the same name is resumed, as the original study scripts did.
+# Only a run this OUT started is resumed or reused: before.txt lists the runs of the same name
+# that existed before the first attempt, which may come from other configurations. The finished
+# run is recorded in run_dir.txt.
 recalibrate() {
-  local name=$1 d=$OUT/$1 config_name run=""
+  local name=$1 d=$OUT/$1 config_name run
   shift
   done_step "$name" && return 0
   config_name=production-gplan-n24-a0p4-$name-r1
   if [ ! -s "$d/run_dir.txt" ]; then
     sens config "$(one "$VISIT_CONFIGS"/production-*-visit-r1.toml)" "$d/config.toml" \
       --name "$config_name" --hospital-rules b109a "$@"
-    # shellcheck disable=SC2012  # run ids start with a timestamp, so ls sorts them by start
-    run=$(ls -d results/models/*_"$config_name" 2>/dev/null | tail -1 || true)
-    if [ -n "$run" ] && ! grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null; then
-      uv run covsyn-pipeline --resume "$(basename "$run")" >> "$d/pipeline.log" 2>&1
-    elif [ -z "$run" ]; then
-      uv run covsyn-pipeline --config "$d/config.toml" >> "$d/pipeline.log" 2>&1
+    [ -f "$d/before.txt" ] || runs_named "$config_name" > "$d/before.txt"
+    run=$(started_run "$d" "$config_name")
+    if [ -z "$run" ]; then
+      uv run covsyn-pipeline --config "$d/config.toml" >> "$d/pipeline.log" 2>&1 || true
+    elif ! grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null; then
+      uv run covsyn-pipeline --resume "$(basename "$run")" >> "$d/pipeline.log" 2>&1 \
+        || { note "FAILED $name: could not resume $(basename "$run")"; exit 1; }
     fi
-    # shellcheck disable=SC2012
-    run=$(ls -d results/models/*_"$config_name" 2>/dev/null | tail -1 || true)
-    grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null || { note "FAILED $name (pipeline)"; exit 1; }
+    run=$(started_run "$d" "$config_name")
+    grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null \
+      || { note "FAILED $name: pipeline ${run:+$(basename "$run") }did not finish"; exit 1; }
     echo "$PWD/$run" > "$d/run_dir.txt"
   fi
   run=$(cat "$d/run_dir.txt")
   uv run covsyn-closure-refit "$d/closure" 20 "$run/selected/firefly_best.txt" > "$d/closure.log" 2>&1
   note "DONE $name"
+}
+# shellcheck disable=SC2012  # run ids are kebab-case with digits
+runs_named() { ls -d results/models/*_"$1" 2>/dev/null | sort || true; }
+# directory, config name: the one run of that name started since before.txt; more stops the run
+started_run() {
+  local new
+  new=$(runs_named "$2" | comm -13 "$1/before.txt" -)
+  [ "$(printf '%s' "$new" | grep -c .)" -le 1 ] || { note "FAILED: several new runs: $new"; exit 1; }
+  echo "$new"
 }
 # name, stream, vector directory, age file, hospital rules
 plain_check() {
@@ -128,7 +139,12 @@ plain_check() {
   sens checklist "$3" "$d" --stream "$2" --age-rr "$4" ${rules[@]+"${rules[@]}"} > "$d.log" 2>&1
   note "$1 done"
 }
-cal_age() { one "$(dirname "$(dirname "$(cat "$OUT/$1/run_dir.txt")")")"/tables/*_production-gplan-n24-a0p4-"$1"-r1/age_rr_independent.json; }
+# a recalibration's age risk ratio file, in the tables directory of the run recorded for it
+cal_age() {
+  local run
+  run=$(cat "$OUT/$1/run_dir.txt")
+  one "$(dirname "$(dirname "$run")")/tables/$(basename "$run")/age_rr_independent.json"
+}
 
 # B109 A: recalibration of run 1 under the revisit rule, judged on stream 293.
 recalibrate b109a
