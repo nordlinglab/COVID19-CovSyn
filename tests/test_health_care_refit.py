@@ -56,3 +56,31 @@ def test_a_vector_of_the_wrong_length_is_refused():
     lo, hi = np.zeros(212), np.ones(212)
     with pytest.raises(ValueError, match="212"):
         hr.grid_point(np.zeros(209), lo, hi, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"hospital_rules": "b103"},
+        {"hospital_rules": "b109a", "cheng_health_care_attack": "omitted"},
+        {"hospital_rules": "b109a", "icu_infectious": "shedding"},
+        {},
+    ],
+)
+def test_a_run_calibrated_under_other_settings_is_refused(tmp_path, settings):
+    """The grid is scored under b109a, the model ICU rule and the charged Cheng term only."""
+    import json
+
+    (tmp_path / "config.json").write_text(json.dumps({"settings": settings}))
+    with pytest.raises(ValueError, match="settings"):
+        hr.check_run_settings(tmp_path)
+
+
+def test_a_b109a_run_with_the_default_objective_is_accepted(tmp_path):
+    """The B109 A recalibration's record."""
+    import json
+
+    (tmp_path / "config.json").write_text(
+        json.dumps({"settings": {"hospital_rules": "b109a", "icu_infectious": "model"}})
+    )
+    hr.check_run_settings(tmp_path)

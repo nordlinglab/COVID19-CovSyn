@@ -68,6 +68,31 @@ def best(means: Sequence[float]) -> tuple[int, int]:
     return order[0], order[1] if len(order) > 1 else order[0]
 
 
+def check_run_settings(run: Path) -> None:
+    """Refuse a calibration whose objective differs from the one the grid is scored with.
+
+    The grid is scored under hospital_rules "b109a", the model's ICU rule and the charged Cheng
+    health care attack-rate term, as in B111; a run recorded with other settings would be
+    adjusted against another objective than the one it was calibrated to.
+
+    Raises:
+        ValueError: The run's recorded settings differ.
+    """
+    from covsyn.calibration import cheng_attack_setting
+    from covsyn.calibration.firefly_optimizer import recorded_icu_infectious
+    from covsyn.model import scenario
+
+    recorded = {
+        "hospital_rules": scenario.resolve_hospital_rules(None, run),
+        "icu_infectious": recorded_icu_infectious(run),
+        "cheng_health_care_attack": cheng_attack_setting.resolve(None, run),
+    }
+    expected = {"hospital_rules": "b109a", "icu_infectious": "model",
+                "cheng_health_care_attack": cheng_attack_setting.DEFAULT}
+    if recorded != expected:
+        raise ValueError(f"{run} was calibrated with settings {recorded}, not {expected}")
+
+
 def main(argv: list[str] | None = None) -> None:
     """Entry point of covsyn-health-care-refit."""
     from covsyn.calibration import fast_cost
@@ -79,6 +104,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("first", type=int, help="first validation block of stream 252")
     p.add_argument("--workers", type=int, default=20)
     args = p.parse_args(argv)
+    check_run_settings(args.run)
     rows = np.loadtxt(args.run / "selected" / "firefly_best.txt", ndmin=2)
     v0 = rows[np.argmin(rows[:, -1]), 1:-1]
     lo, hi = np.loadtxt(args.run / "selected" / "bound.txt")
