@@ -197,7 +197,7 @@ def test_a_run_without_a_pinned_configuration_is_not_resumed(env):
     assert run(env, FAIL_PIPELINE="1") != 0
     Path(env["OUT"], "b109a", "config.sha256").unlink()
     assert run(env) != 0
-    assert "no pinned configuration" in Path(env["OUT"], "run.log").read_text()
+    assert "earlier version" in Path(env["OUT"], "run.log").read_text()
     assert not calls(env, "covsyn-pipeline --resume")
 
 
@@ -206,5 +206,23 @@ def test_a_finished_run_without_a_pinned_configuration_is_not_reused(env):
     assert run(env, FAIL_CLOSURE="1") != 0
     Path(env["OUT"], "b109a", "config.sha256").unlink()
     assert run(env) != 0
-    assert "no pinned configuration" in Path(env["OUT"], "run.log").read_text()
+    assert "earlier version" in Path(env["OUT"], "run.log").read_text()
     assert len(calls(env, "covsyn-closure-refit")) == 1
+
+
+def test_a_done_recalibration_without_a_pinned_configuration_stops_the_run(env):
+    """An earlier runner's DONE step is not reused under a configuration never compared."""
+    assert run(env) == 0
+    Path(env["OUT"], "b109a", "config.sha256").unlink()
+    assert run(env) != 0
+    assert "earlier version" in Path(env["OUT"], "run.log").read_text()
+
+
+def test_a_recorded_run_this_step_did_not_start_stops_the_run(env):
+    """run_dir.txt must name the run this step's own pipeline.log printed."""
+    assert run(env, FAIL_CLOSURE="1") != 0
+    finished_run(env, "b109a")
+    foreign = Path(env["ROOT"], "results", "models", "1_production-gplan-n24-a0p4-b109a-r1")
+    Path(env["OUT"], "b109a", "run_dir.txt").write_text(f"{foreign}\n")
+    assert run(env) != 0
+    assert "not started by" in Path(env["OUT"], "run.log").read_text()

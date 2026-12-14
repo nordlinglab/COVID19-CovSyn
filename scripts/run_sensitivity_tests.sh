@@ -96,28 +96,32 @@ fi
 # name, configuration flags...: a run-1 recalibration under the revisit rule, its closure refit.
 # The run is the one whose directory the pipeline printed first in this step's own pipeline.log,
 # so a run another process started is never resumed or adopted. config.sha256 pins the
-# configuration of the first attempt: a rerun with another one, or a run or recorded result
-# without a pinned configuration (begun by an earlier version of this script), stops instead of
-# being resumed or reused. The finished run is recorded in run_dir.txt.
+# configuration of the first attempt, and every rerun, a finished step's too, stops when the
+# configuration differs. A step directory without config.sha256 was begun by an earlier version
+# of this script, whose run and configuration cannot be checked, so it stops the run as well.
+# The finished run is recorded in run_dir.txt.
 recalibrate() {
   local name=$1 d=$OUT/$1 run
   shift
-  done_step "$name" && return 0
-  sens config "$(one "$VISIT_CONFIGS"/production-*-visit-r1.toml)" "$d/config.toml" \
-    --name "production-gplan-n24-a0p4-$name-r1" --hospital-rules b109a "$@"
-  run=$(own_run "$d")
-  if [ -s "$d/run_dir.txt" ]; then run=$(cat "$d/run_dir.txt"); fi
-  if [ -f "$d/config.sha256" ]; then
-    (cd "$d" && shasum -a 256 -c config.sha256 > /dev/null 2>&1) || {
-      note "FAILED $name: configuration changed since ${run:-the first attempt}; move $d away to start anew"
-      exit 1
-    }
-  elif [ -n "$run" ]; then
-    note "FAILED $name: $(basename "$run") has no pinned configuration; check its pipeline.toml"
-    note "  against $d/config.toml and write config.sha256 there, or move $d away"
+  if [ -d "$d" ] && [ ! -f "$d/config.sha256" ]; then
+    note "FAILED $name: $d was begun by an earlier version of this script; move it away"
     exit 1
   fi
+  sens config "$(one "$VISIT_CONFIGS"/production-*-visit-r1.toml)" "$d/config.toml" \
+    --name "production-gplan-n24-a0p4-$name-r1" --hospital-rules b109a "$@"
+  if [ -f "$d/config.sha256" ]; then
+    (cd "$d" && shasum -a 256 -c config.sha256 > /dev/null 2>&1) || {
+      note "FAILED $name: configuration changed since the first attempt; move $d away"
+      exit 1
+    }
+  fi
   (cd "$d" && shasum -a 256 config.toml > config.sha256)
+  run=$(own_run "$d")
+  if [ -s "$d/run_dir.txt" ] && [ "$(cat "$d/run_dir.txt")" != "$run" ]; then
+    note "FAILED $name: $(cat "$d/run_dir.txt") was not started by $d; move it away"
+    exit 1
+  fi
+  done_step "$name" && return 0
   if [ ! -s "$d/run_dir.txt" ]; then
     if [ -z "$run" ]; then
       uv run covsyn-pipeline --config "$d/config.toml" >> "$d/pipeline.log" 2>&1 || true
