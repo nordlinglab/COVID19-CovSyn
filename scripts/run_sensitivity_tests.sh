@@ -94,42 +94,44 @@ if ! done_step b109; then
 fi
 
 # name, configuration flags...: a run-1 recalibration under the revisit rule, its closure refit.
-# Only a run this OUT started is resumed or reused: before.txt lists the runs of the same name
-# that existed before the first attempt, which may come from other configurations. The finished
-# run is recorded in run_dir.txt.
+# The run is the one whose directory the pipeline printed first in this step's own pipeline.log,
+# so a run another process started is never resumed or adopted. config.sha256 pins the
+# configuration of the first attempt: a rerun with another one stops instead of resuming the
+# old run. The finished run is recorded in run_dir.txt.
 recalibrate() {
-  local name=$1 d=$OUT/$1 config_name run
+  local name=$1 d=$OUT/$1 run
   shift
   done_step "$name" && return 0
-  config_name=production-gplan-n24-a0p4-$name-r1
   if [ ! -s "$d/run_dir.txt" ]; then
     sens config "$(one "$VISIT_CONFIGS"/production-*-visit-r1.toml)" "$d/config.toml" \
-      --name "$config_name" --hospital-rules b109a "$@"
-    [ -f "$d/before.txt" ] || runs_named "$config_name" > "$d/before.txt"
-    run=$(started_run "$d" "$config_name")
+      --name "production-gplan-n24-a0p4-$name-r1" --hospital-rules b109a "$@"
+    run=$(own_run "$d")
+    if [ -f "$d/config.sha256" ] && ! (cd "$d" && shasum -a 256 -c config.sha256 > /dev/null 2>&1); then
+      note "FAILED $name: configuration changed since ${run:-the first attempt}; move $d away to start anew"
+      exit 1
+    fi
+    (cd "$d" && shasum -a 256 config.toml > config.sha256)
     if [ -z "$run" ]; then
       uv run covsyn-pipeline --config "$d/config.toml" >> "$d/pipeline.log" 2>&1 || true
+      run=$(own_run "$d")
     elif ! grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null; then
-      uv run covsyn-pipeline --resume "$(basename "$run")" >> "$d/pipeline.log" 2>&1 \
-        || { note "FAILED $name: could not resume $(basename "$run")"; exit 1; }
+      uv run covsyn-pipeline --resume "$(basename "$run")" >> "$d/pipeline.log" 2>&1 || {
+        note "FAILED $name: could not resume $(basename "$run"); move $d away to start anew"
+        exit 1
+      }
     fi
-    run=$(started_run "$d" "$config_name")
     grep -q "ALL DONE" "$run/pipeline.log" 2>/dev/null \
       || { note "FAILED $name: pipeline ${run:+$(basename "$run") }did not finish"; exit 1; }
-    echo "$PWD/$run" > "$d/run_dir.txt"
+    echo "$run" > "$d/run_dir.txt"
   fi
   run=$(cat "$d/run_dir.txt")
   uv run covsyn-closure-refit "$d/closure" 20 "$run/selected/firefly_best.txt" > "$d/closure.log" 2>&1
   note "DONE $name"
 }
-# shellcheck disable=SC2012  # run ids are kebab-case with digits
-runs_named() { ls -d results/models/*_"$1" 2>/dev/null | sort || true; }
-# directory, config name: the one run of that name started since before.txt; more stops the run
-started_run() {
-  local new
-  new=$(runs_named "$2" | comm -13 "$1/before.txt" -)
-  [ "$(printf '%s' "$new" | grep -c .)" -le 1 ] || { note "FAILED: several new runs: $new"; exit 1; }
-  echo "$new"
+# the run directory this step's pipeline printed first, or nothing
+own_run() {
+  [ -f "$1/pipeline.log" ] || return 0
+  sed -n 's/.*run directory //p' "$1/pipeline.log" | head -1
 }
 # name, stream, vector directory, age file, hospital rules
 plain_check() {

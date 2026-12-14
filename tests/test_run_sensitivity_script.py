@@ -30,7 +30,7 @@ case $cmd in
       checklist) mkdir -p "$2"; echo '{"checks": []}' > "$2/checks.json" ;;
       config)
         mkdir -p "$(dirname "$2")"
-        grep -o 'production-[a-z0-9-]*' <<< "$*" | tail -1 > "$2" ;;
+        { grep -o 'production-[a-z0-9-]*' <<< "$*" | tail -1; cat "$1"; } > "$2" ;;
       *) echo "$sub output" ;;
     esac ;;
   covsyn-pipeline)
@@ -38,7 +38,9 @@ case $cmd in
       [ "${FAIL_RESUME:-}" = 1 ] && exit 1
       d=results/models/$2
     else
-      id=$(date +%s%N)_$(cat "$2"); d=results/models/$id
+      [ "${FAIL_EARLY:-}" = 1 ] && exit 1
+      id=$(date +%s%N)_$(head -1 "$2"); d=results/models/$id
+      echo "[pipeline] run directory $PWD/$d"
       mkdir -p "$d/selected" "results/tables/$id"
       touch "$d/selected/firefly_best.txt"
       [ "${NO_TABLE:-}" = 1 ] || touch "results/tables/$id/age_rr_independent.json"
@@ -169,3 +171,22 @@ def test_a_resume_that_fails_names_the_run_in_the_log(env):
     assert run(env, FAIL_RESUME="1") != 0
     log = Path(env["OUT"], "run.log").read_text()
     assert "could not resume" in log and "production-gplan-n24-a0p4-b109a-r1" in log
+
+
+def test_a_changed_configuration_is_not_resumed(env, tmp_path):
+    """A run started from another configuration is not continued as this step's result."""
+    assert run(env, FAIL_PIPELINE="1") != 0
+    Path(env["VISIT_CONFIGS"], "production-gplan-n24-a0p4-visit-r1.toml").write_text("changed")
+    assert run(env) != 0
+    assert "configuration changed" in Path(env["OUT"], "run.log").read_text()
+    assert not calls(env, "covsyn-pipeline --resume")
+
+
+def test_a_run_another_process_started_is_not_adopted(env):
+    """After this OUT's pipeline failed before creating its run, a new foreign run is ignored."""
+    assert run(env, FAIL_EARLY="1") != 0
+    finished_run(env, "b109a")  # created by another process after the failed attempt
+    assert run(env) == 0
+    assert not calls(env, "covsyn-pipeline --resume")
+    recorded = Path(env["OUT"], "b109a", "run_dir.txt").read_text()
+    assert "1_production" not in recorded
