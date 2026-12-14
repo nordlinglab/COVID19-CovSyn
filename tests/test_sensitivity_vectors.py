@@ -95,3 +95,16 @@ def test_a_firefly_file_round_trips_with_its_index_and_cost(tmp_path):
     sv.write_vector(out, np.concatenate([p, [1.0, 2.0, 0.0]]), index, cost)
     row = np.loadtxt(out, ndmin=2)[0]
     assert row[0] == 3.0 and row[-1] == 12.5 and row.shape == (217,)
+
+
+def test_read_vector_takes_the_lowest_cost_row_as_the_simulator_does(tmp_path):
+    """data_synthesis_main simulates the lowest-cost row; a tie goes to the first."""
+    src = tmp_path / "firefly_best.txt"
+    rows = np.array([
+        np.concatenate([[0.0], np.full(212, 0.1), [5.0]]),
+        np.concatenate([[1.0], np.full(212, 0.2), [3.0]]),
+        np.concatenate([[2.0], np.full(212, 0.3), [3.0]]),
+    ])
+    np.savetxt(src, rows)
+    p, index, cost = sv.read_vector(src)
+    assert index == 1.0 and cost == 3.0 and np.all(p == 0.2)

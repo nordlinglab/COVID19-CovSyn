@@ -33,7 +33,11 @@ UPPER_BOUND_TARGETS = ("contacts", "attack", "both")
 
 
 def read_vector(path: Path) -> tuple[np.ndarray, float, float]:
-    """Read the first row of a firefly_best.txt.
+    """Read the lowest-cost row of a firefly_best.txt, the row the simulator runs.
+
+    data_synthesis_main.load_input_vector simulates the lowest-cost row, so a test vector built
+    from another row would not be the vector its baseline checklist simulates; a tie goes to
+    the first row, as with np.argmin.
 
     Args:
         path: A file whose rows are (row index, parameters..., cost).
@@ -41,7 +45,8 @@ def read_vector(path: Path) -> tuple[np.ndarray, float, float]:
     Returns:
         The parameters, the row index and the cost.
     """
-    row = np.loadtxt(path, ndmin=2)[0]
+    rows = np.loadtxt(path, ndmin=2)
+    row = rows[np.argmin(rows[:, -1])]
     return row[1:-1].copy(), float(row[0]), float(row[-1])
 
 
