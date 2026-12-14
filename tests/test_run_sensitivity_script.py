@@ -199,3 +199,12 @@ def test_a_run_without_a_pinned_configuration_is_not_resumed(env):
     assert run(env) != 0
     assert "no pinned configuration" in Path(env["OUT"], "run.log").read_text()
     assert not calls(env, "covsyn-pipeline --resume")
+
+
+def test_a_finished_run_without_a_pinned_configuration_is_not_reused(env):
+    """A recorded run of an earlier script version is not refitted under an unknown config."""
+    assert run(env, FAIL_CLOSURE="1") != 0
+    Path(env["OUT"], "b109a", "config.sha256").unlink()
+    assert run(env) != 0
+    assert "no pinned configuration" in Path(env["OUT"], "run.log").read_text()
+    assert len(calls(env, "covsyn-closure-refit")) == 1
