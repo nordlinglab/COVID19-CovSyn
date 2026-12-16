@@ -1116,7 +1116,10 @@ def best_time_shift(
 
 
 def goodness_of_fit(actual: np.ndarray, predicted: np.ndarray, window: int = 1) -> dict[str, float]:
-    """MAE, MSE, RMSE and R2 of the daily and cumulative series after a centred moving mean."""
+    """MAE, MSE, RMSE and R2 of the daily and cumulative series after a centred moving mean.
+
+    R2 is NaN when the observed series is constant, since it has no variance to explain.
+    """
     from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
     if window > 1:
@@ -1134,7 +1137,8 @@ def goodness_of_fit(actual: np.ndarray, predicted: np.ndarray, window: int = 1) 
                 f"MAE{suffix}": mean_absolute_error(a, p),
                 f"MSE{suffix}": mse,
                 f"RMSE{suffix}": float(np.sqrt(mse)),
-                f"R2{suffix}": r2_score(a, p),
+                # R2 divides by the observed variance; sklearn's 1-or-0 for none is not a fit.
+                f"R2{suffix}": float(r2_score(a, p)) if np.ptp(a) > 0 else float("nan"),
             }
         )
     return out
@@ -1172,6 +1176,7 @@ def fit_rows(
             row: dict[str, Any] = {"": f"{label} {name}"}
             for metric in fits[0]:
                 values = [f[metric] for f in fits]
+                # An undefined R2 (constant observation) is undefined in every run alike.
                 row[metric] = round(float(np.mean(values)), 2)
                 row[f"{metric} lb"] = round(float(np.percentile(values, 2.5)), 2)
                 row[f"{metric} ub"] = round(float(np.percentile(values, 97.5)), 2)

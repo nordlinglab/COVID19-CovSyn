@@ -357,6 +357,31 @@ def test_scenario_observed_series_of_descendants_leaves_out_the_seeds():
     assert died.sum() == 0
 
 
+def test_goodness_of_fit_leaves_r2_undefined_for_a_constant_observation():
+    """R2 divides by the observed variance; with none, it is undefined, not 1 or 0.
+
+    sklearn returns 1 for a perfect and 0 for any other prediction, so an average over runs
+    would only count the runs that predict zero deaths.
+    """
+    fit = wu.goodness_of_fit(np.zeros(10), np.array([0, 1, 0, 0, 0, 0, 0, 0, 0, 0.0]))
+    assert np.isnan(fit["R2"]) and np.isnan(fit["R2 (Cumulative)"])
+    assert fit["RMSE"] == pytest.approx(np.sqrt(0.1))
+
+
+def test_goodness_of_fit_r2_of_a_varying_observation_is_kept():
+    """The original Fig 7 reproduction is unaffected: its observations vary."""
+    fit = wu.goodness_of_fit(np.array([0, 1, 2, 3.0]), np.array([0, 1, 2, 3.0]))
+    assert fit["R2"] == 1.0
+
+
+def test_fit_rows_reports_an_undefined_r2_as_blank():
+    """An undefined R2 in every run leaves the row's R2 empty instead of a number."""
+    rows = wu.fit_rows(np.ones(40), np.zeros(40), np.ones((3, 40)), np.zeros((3, 40)))
+    deaths = next(r for r in rows if r[""] == "daily Deaths")
+    assert np.isnan(deaths["R2"]) and np.isnan(deaths["R2 lb"])
+    assert deaths["RMSE"] == 0
+
+
 def test_descendants_only_drops_every_seed():
     """A course with any seed type is a seed; only courses without one are descendants."""
     courses = [
