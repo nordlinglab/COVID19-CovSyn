@@ -1223,11 +1223,12 @@ def local_cases_only(courses: list[dict], contacts: list) -> tuple[list[dict], l
     return [courses[i] for i in keep], [contacts[i] for i in keep]
 
 
-def descendants_only(courses: list[dict], contacts: list) -> tuple[list[dict], list]:
-    """The cases of a run that are not seeds, and their contact records, in order.
+def model_cases_only(courses: list[dict], contacts: list) -> tuple[list[dict], list]:
+    """The cases of a run whose course the model drew, and their contact records, in order.
 
-    A seed scenario copies the recorded course of its local seeds (B98), so their confirmation
-    and death days are inputs; the goodness of fit scores only the cases the model generated.
+    A seed scenario can copy the recorded course of a local seed (B98, isolation route
+    'observed'); its confirmation and death days are then inputs, and the goodness of fit
+    scores only the rest. A seed whose course the model drew stays.
 
     Args:
         courses: The run's course of disease records.
@@ -1236,8 +1237,13 @@ def descendants_only(courses: list[dict], contacts: list) -> tuple[list[dict], l
     Returns:
         The kept courses and contacts.
     """
-    keep = [i for i, c in enumerate(courses) if c.get("seed_type") is None]
+    keep = [i for i, c in enumerate(courses) if c.get("isolation_route") != "observed"]
     return [courses[i] for i in keep], [contacts[i] for i in keep]
+
+
+def copied_seed_ids(courses: list[dict]) -> set[int]:
+    """Case ids of the seeds whose recorded course a run copied (B98)."""
+    return {int(c["seed_case_id"]) for c in courses if c.get("isolation_route") == "observed"}
 
 
 def fig7(directory: Path, out_dir: Path) -> None:
@@ -1409,7 +1415,7 @@ def scenario_observed_series(
     sources: Any,
     death_dates: dict[int, str],
     length: int = 365,
-    descendants_only: bool = False,
+    leave_out: set[int] | frozenset[int] = frozenset(),
 ) -> tuple[np.ndarray, np.ndarray]:
     """Daily confirmed cases and deaths of the local cases a seed scenario should reproduce.
 
@@ -1421,8 +1427,8 @@ def scenario_observed_series(
         sources: validation_reference/taiwan_local_case_sources.csv, read as strings.
         death_dates: Death date by case id, for the cases that died.
         length: Number of days in the series.
-        descendants_only: Leave out the seeds themselves, whose recorded courses the runs
-            copy (B98), so that only what the model predicts is counted.
+        leave_out: Case ids to leave out: the seeds whose recorded courses the runs copied
+            (B98, copied_seed_ids), so that only what the model predicts is counted.
 
     Returns:
         Daily confirmed cases and daily deaths, each of the given length.
@@ -1434,9 +1440,8 @@ def scenario_observed_series(
     )
     confirmed = {int(r.id): r.confirmed for r in sources.itertuples()}
     cases, deaths = np.zeros(length), np.zeros(length)
-    seed_ids = set(seeds.case_id.astype(int)) if descendants_only else set()
     for case_id in reference_local_cases(seeds, sources):
-        if case_id in seed_ids:
+        if case_id in leave_out:
             continue
         for series, when in ((cases, confirmed.get(case_id)), (deaths, death_dates.get(case_id))):
             if when is None or str(when).strip() in ("", "nan", "NaT"):
@@ -1514,12 +1519,14 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
         )
 
     case_rows, death_rows, child_case_rows, child_death_rows = [], [], [], []
+    copied: set[int] = set()
     for courses, contacts in iter_runs(directory):
         courses, contacts = local_cases_only(courses, contacts)
+        copied |= copied_seed_ids(courses)
         cases, deaths = daily(courses, contacts)
         case_rows.append(cases)
         death_rows.append(deaths)
-        cases, deaths = daily(*descendants_only(courses, contacts))
+        cases, deaths = daily(*model_cases_only(courses, contacts))
         child_case_rows.append(cases)
         child_death_rows.append(deaths)
     if not case_rows:
@@ -1536,9 +1543,9 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
     minors = [m + timedelta(days=7 * j) for m in majors[:-1] for j in range(1, 4)]
 
     dates = np.array(plot_dates)
-    # Scored on the seeds' descendants only: the runs copy the seeds' recorded courses (B98).
+    # Scored without the seeds whose recorded courses the runs copied (B98): those are inputs.
     child_obs_cases, child_obs_deaths = scenario_observed_series(
-        seeds, sources, death_dates, length, descendants_only=True
+        seeds, sources, death_dates, length, leave_out=copied
     )
     child_cases = np.array(child_case_rows)[:, :days]
     child_deaths = np.array(child_death_rows)[:, :days]
@@ -1620,11 +1627,11 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
         "observed_percentile": None if percentile is None else round(percentile, 1),
         "observed_deaths": int(obs_cum_deaths[-1]),
         "covsyn_deaths_mean": round(float(cum_deaths[:, -1].mean()), 2),
-        "descendant_cases_observed": int(child_obs_cases[:days].sum()),
-        "descendant_cases_mean": round(float(child_cases.sum(1).mean()), 2),
-        "descendant_deaths_observed": int(child_obs_deaths[:days].sum()),
-        "descendant_deaths_mean": round(float(child_deaths.sum(1).mean()), 2),
-        "descendant_runs_without_deaths": round(float(np.mean(child_deaths.sum(1) == 0)), 4),
+        "scored_cases_observed": int(child_obs_cases[:days].sum()),
+        "scored_cases_mean": round(float(child_cases.sum(1).mean()), 2),
+        "scored_deaths_observed": int(child_obs_deaths[:days].sum()),
+        "scored_deaths_mean": round(float(child_deaths.sum(1).mean()), 2),
+        "scored_runs_without_deaths": round(float(np.mean(child_deaths.sum(1) == 0)), 4),
         "wis_cases_mean": round(float(np.mean(wis["cases"])), 3),
         "wis_deaths_mean": round(float(np.mean(wis["deaths"])), 3),
     }

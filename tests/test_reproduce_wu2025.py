@@ -326,11 +326,11 @@ def test_scenario_observed_series_of_seeds_without_chains_is_empty():
     assert cases.sum() == 0 and died.sum() == 0 and len(cases) == 30
 
 
-def test_scenario_observed_series_of_descendants_leaves_out_the_seeds():
-    """The goodness of fit scores what the model predicts: the seeds' courses are inputs (B98).
+def test_scenario_observed_series_leaves_out_the_copied_seeds():
+    """The goodness of fit scores what the model predicts: a copied course is an input (B98).
 
-    Seed 19 is confirmed and dies on recorded dates, so only its descendant 20 and case 1's
-    descendant 8 remain; the seed's death is not counted.
+    Seed 19's recorded course is copied, so its confirmation and death are left out;
+    the descendants 8 and 20 remain.
     """
     import pandas as pd
 
@@ -349,12 +349,20 @@ def test_scenario_observed_series_of_descendants_leaves_out_the_seeds():
         }
     )
     deaths = {19: "2020-02-15"}
-    cases, died = wu.scenario_observed_series(
-        seeds, sources, deaths, length=60, descendants_only=True
-    )
+    cases, died = wu.scenario_observed_series(seeds, sources, deaths, length=60, leave_out={19})
     assert cases.sum() == 2
     assert cases[19] == 1 and cases[37] == 1
     assert died.sum() == 0
+
+
+def test_scenario_observed_series_keeps_a_seed_whose_course_the_model_drew():
+    """Without a copied course, a local seed's confirmation is a prediction and stays."""
+    import pandas as pd
+
+    seeds = pd.DataFrame({"case_id": [19], "infection_day": [0], "infection_date": ["2020-01-21"]})
+    sources = pd.DataFrame({"id": ["19"], "infector_id": [""], "confirmed": ["2020-02-03"]})
+    cases, _ = wu.scenario_observed_series(seeds, sources, {}, length=30, leave_out=set())
+    assert cases.sum() == 1
 
 
 def test_goodness_of_fit_leaves_r2_undefined_for_a_constant_observation():
@@ -382,22 +390,35 @@ def test_fit_rows_reports_an_undefined_r2_as_blank():
     assert deaths["RMSE"] == 0
 
 
-def test_descendants_only_drops_every_seed():
-    """A course with any seed type is a seed; only courses without one are descendants."""
+def test_model_cases_only_drops_only_the_copied_courses():
+    """A copied course (isolation_route 'observed', B98) is an input; the rest are predictions.
+
+    A seed whose course the model drew stays, as does every other case.
+    """
     courses = [
-        {"seed_type": "local_unknown"},
-        {"seed_type": None},
-        {"seed_type": "imported"},
+        {"seed_type": "local_unknown", "seed_case_id": 24, "isolation_route": "observed"},
+        {"seed_type": "local_from_imported", "seed_case_id": 5, "isolation_route": "symptom"},
+        {"seed_type": None, "isolation_route": "traced"},
         {},
     ]
-    kept, kept_contacts = wu.descendants_only(courses, ["a", "b", "c", "d"])
-    assert kept == [{"seed_type": None}, {}]
-    assert kept_contacts == ["b", "d"]
+    kept, kept_contacts = wu.model_cases_only(courses, ["a", "b", "c", "d"])
+    assert kept == courses[1:]
+    assert kept_contacts == ["b", "c", "d"]
 
 
-def test_descendants_only_of_an_empty_run_is_empty():
-    """A run without cases has no descendants."""
-    assert wu.descendants_only([], []) == ([], [])
+def test_copied_seed_ids_names_the_copied_seeds():
+    """The observed series leaves out the same cases as the simulated one."""
+    courses = [
+        {"seed_type": "local_unknown", "seed_case_id": 24, "isolation_route": "observed"},
+        {"seed_type": "local_unknown", "seed_case_id": 19, "isolation_route": "symptom"},
+        {"isolation_route": "traced"},
+    ]
+    assert wu.copied_seed_ids(courses) == {24}
+
+
+def test_model_cases_only_of_an_empty_run_is_empty():
+    """A run without cases has nothing to score."""
+    assert wu.model_cases_only([], []) == ([], [])
 
 
 def test_scenario_seed_series_counts_seeds_on_their_infection_day():
