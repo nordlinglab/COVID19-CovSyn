@@ -508,9 +508,11 @@ def best_repeats_final(best: np.ndarray, final: np.ndarray) -> bool:
     Returns:
         True when the iteration column is constant and the best rows equal the final rows.
     """
-    return (best.shape[0] == final.shape[0]
-            and bool(np.all(best[:, 0] == best[0, 0]))
-            and np.allclose(best[:, 1:], final, equal_nan=True))
+    return (
+        best.shape[0] == final.shape[0]
+        and bool(np.all(best[:, 0] == best[0, 0]))
+        and np.allclose(best[:, 1:], final, equal_nan=True)
+    )
 
 
 FIG4_OUTPUTS = {
@@ -595,8 +597,11 @@ def fig4(run_dir: Path, out_dir: Path, evaluate: bool = True) -> None:
             label="Final fireflies",
         )
         for i in range(len(best)):
-            path = (["Initial", "Worst", "Best", "Final"] if worst_first[i]
-                    else ["Initial", "Best", "Worst", "Final"])
+            path = (
+                ["Initial", "Worst", "Best", "Final"]
+                if worst_first[i]
+                else ["Initial", "Best", "Worst", "Final"]
+            )
             order = [stage for stage in path if stage in stages]
             width, alpha = (1.0, 1.0) if i == best_index else (0.3, 0.2)
             for a, b in zip(order[:-1], order[1:], strict=True):
@@ -658,8 +663,9 @@ def fig4(run_dir: Path, out_dir: Path, evaluate: bool = True) -> None:
             ax = fig.add_subplot(grid[1 + p // 2, p % 2])
             values = np.array([[r[key] for r in rows if r["stage"] == s] for s in names])
             for i in range(values.shape[1]):
-                ax.plot(range(len(names)), values[:, i], "*--", linewidth=0.5, markersize=3,
-                        alpha=0.6)
+                ax.plot(
+                    range(len(names)), values[:, i], "*--", linewidth=0.5, markersize=3, alpha=0.6
+                )
             ax.plot(range(len(names)), values.mean(axis=1), "k^-", markersize=8)
             ax.set_xticks(range(len(names)))
             ax.set_xticklabels(names)
@@ -889,9 +895,11 @@ def cheng_bins(directory: Path, layers: list[str]) -> tuple[dict[str, np.ndarray
         # Checked before any run is skipped: every one of Cheng's cases must be there.
         profiled = sum("index_profile" in c for c in courses)
         if profiled != cohort:
-            raise ValueError(f"{directory}: {profiled} cases carry an index_profile, not "
-                             f"Cheng's {cohort}; resynthesise the cheng2020 data with E84's "
-                             "Cheng cohort")
+            raise ValueError(
+                f"{directory}: {profiled} cases carry an index_profile, not "
+                f"Cheng's {cohort}; resynthesise the cheng2020 data with E84's "
+                "Cheng cohort"
+            )
         symptomatic = sum(not np.isnan(c["incubation_period"]) for c in courses)
         if symptomatic == 0:
             continue
@@ -1132,6 +1140,63 @@ def goodness_of_fit(actual: np.ndarray, predicted: np.ndarray, window: int = 1) 
     return out
 
 
+def fit_rows(
+    obs_cases: np.ndarray, obs_deaths: np.ndarray, sim_cases: np.ndarray, sim_deaths: np.ndarray
+) -> list[dict[str, Any]]:
+    """Table 3's rows: goodness_of_fit of every run, averaged, with the runs' 95% range.
+
+    One row per smoothing (daily, 7-day and 31-day centred means) and series (confirmed cases,
+    deaths); each metric is the mean over the runs, with its 2.5th and 97.5th percentiles.
+
+    Args:
+        obs_cases: Observed daily confirmed cases.
+        obs_deaths: Observed daily deaths.
+        sim_cases: Simulated daily confirmed cases, one run per row.
+        sim_deaths: Simulated daily deaths, one run per row.
+
+    Raises:
+        ValueError: No runs, or series of different lengths.
+    """
+    if len(sim_cases) == 0 or len(sim_deaths) == 0:
+        raise ValueError("no simulation runs to compare")
+    days = len(obs_cases)
+    if any(np.shape(x)[-1] != days for x in (obs_deaths, sim_cases, sim_deaths)):
+        raise ValueError(f"observed and simulated series must cover the same {days} days")
+    rows: list[dict[str, Any]] = []
+    for label, size in (("daily", 1), ("weekly", 7), ("monthly", 31)):
+        for name, actual, matrix in (
+            ("Confirmed", obs_cases, sim_cases),
+            ("Deaths", obs_deaths, sim_deaths),
+        ):
+            fits = [goodness_of_fit(actual, m, size) for m in matrix]
+            row: dict[str, Any] = {"": f"{label} {name}"}
+            for metric in fits[0]:
+                values = [f[metric] for f in fits]
+                row[metric] = round(float(np.mean(values)), 2)
+                row[f"{metric} lb"] = round(float(np.percentile(values, 2.5)), 2)
+                row[f"{metric} ub"] = round(float(np.percentile(values, 97.5)), 2)
+            rows.append(row)
+    return rows
+
+
+def interval_scores(observed: np.ndarray, runs: np.ndarray) -> np.ndarray:
+    """Daily weighted interval score of the runs' central 95% interval, as the earlier paper.
+
+    Args:
+        observed: The observed series.
+        runs: The simulated series, one run per row.
+    """
+    from covsyn.upstream import scoring
+
+    q = {0.025: np.quantile(runs, 0.025, axis=0), 0.975: np.quantile(runs, 0.975, axis=0)}
+    return scoring.weighted_interval_score(observed, alphas=[0.05], q_dict=q)[0]
+
+
+def mean_wis(observed: np.ndarray, runs: np.ndarray) -> float:
+    """The mean over the days of interval_scores; lower is better, 0 is a perfect interval."""
+    return float(np.mean(interval_scores(observed, runs)))
+
+
 def local_cases_only(courses: list[dict], contacts: list) -> tuple[list[dict], list]:
     """The local cases of a run and their contact records, in order.
 
@@ -1153,6 +1218,23 @@ def local_cases_only(courses: list[dict], contacts: list) -> tuple[list[dict], l
     return [courses[i] for i in keep], [contacts[i] for i in keep]
 
 
+def descendants_only(courses: list[dict], contacts: list) -> tuple[list[dict], list]:
+    """The cases of a run that are not seeds, and their contact records, in order.
+
+    A seed scenario copies the recorded course of its local seeds (B98), so their confirmation
+    and death days are inputs; the goodness of fit scores only the cases the model generated.
+
+    Args:
+        courses: The run's course of disease records.
+        contacts: The run's contact records, one per course.
+
+    Returns:
+        The kept courses and contacts.
+    """
+    keep = [i for i, c in enumerate(courses) if c.get("seed_type") is None]
+    return [courses[i] for i in keep], [contacts[i] for i in keep]
+
+
 def fig7(directory: Path, out_dir: Path) -> None:
     """Fig 7 and Table 3: the Taiwan first outbreak against the seeded CovSyn runs."""
     from datetime import timedelta
@@ -1161,7 +1243,6 @@ def fig7(directory: Path, out_dir: Path) -> None:
     from matplotlib.dates import DateFormatter
 
     from covsyn.data_processing.rw_data_processing import transform_course_object_to_population_data
-    from covsyn.upstream import scoring
 
     _style()
     time_limit = 365
@@ -1201,20 +1282,9 @@ def fig7(directory: Path, out_dir: Path) -> None:
     window = slice(0, 28 * 6)
     axis_dates = axis_dates[window]
 
-    rows: list[dict[str, Any]] = []
-    for label, size in (("daily", 1), ("weekly", 7), ("monthly", 31)):
-        for name, actual, matrix in (
-            ("Confirmed", obs_cases, sim_cases),
-            ("Deaths", obs_deaths, sim_deaths),
-        ):
-            fits = [goodness_of_fit(actual[window], m[window], size) for m in matrix]
-            row: dict[str, Any] = {"": f"{label} {name}"}
-            for metric in fits[0]:
-                values = [f[metric] for f in fits]
-                row[metric] = round(float(np.mean(values)), 2)
-                row[f"{metric} lb"] = round(float(np.percentile(values, 2.5)), 2)
-                row[f"{metric} ub"] = round(float(np.percentile(values, 97.5)), 2)
-            rows.append(row)
+    rows = fit_rows(
+        obs_cases[window], obs_deaths[window], sim_cases[:, window], sim_deaths[:, window]
+    )
     _write_csv(out_dir / "wu2025_table3_goodness_of_fit.csv", rows)
 
     cum_cases, cum_deaths = np.cumsum(sim_cases, 1)[:, window], np.cumsum(sim_deaths, 1)[:, window]
@@ -1225,8 +1295,7 @@ def fig7(directory: Path, out_dir: Path) -> None:
         ("cases", obs_cum_cases, cum_cases),
         ("deaths", obs_cum_deaths, cum_deaths),
     ):
-        q = {0.025: np.quantile(sim, 0.025, axis=0), 0.975: np.quantile(sim, 0.975, axis=0)}
-        wis[key] = scoring.weighted_interval_score(obs, alphas=[0.05], q_dict=q)[0]
+        wis[key] = interval_scores(obs, sim)
 
     plot_dates = axis_dates.astype("datetime64[D]").astype(datetime)
     start = plot_dates[0]
@@ -1331,7 +1400,11 @@ def fig7(directory: Path, out_dir: Path) -> None:
 
 
 def scenario_observed_series(
-    seeds: Any, sources: Any, death_dates: dict[int, str], length: int = 365
+    seeds: Any,
+    sources: Any,
+    death_dates: dict[int, str],
+    length: int = 365,
+    descendants_only: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Daily confirmed cases and deaths of the local cases a seed scenario should reproduce.
 
@@ -1343,6 +1416,8 @@ def scenario_observed_series(
         sources: validation_reference/taiwan_local_case_sources.csv, read as strings.
         death_dates: Death date by case id, for the cases that died.
         length: Number of days in the series.
+        descendants_only: Leave out the seeds themselves, whose recorded courses the runs
+            copy (B98), so that only what the model predicts is counted.
 
     Returns:
         Daily confirmed cases and daily deaths, each of the given length.
@@ -1354,7 +1429,10 @@ def scenario_observed_series(
     )
     confirmed = {int(r.id): r.confirmed for r in sources.itertuples()}
     cases, deaths = np.zeros(length), np.zeros(length)
+    seed_ids = set(seeds.case_id.astype(int)) if descendants_only else set()
     for case_id in reference_local_cases(seeds, sources):
+        if case_id in seed_ids:
+            continue
         for series, when in ((cases, confirmed.get(case_id)), (deaths, death_dates.get(case_id))):
             if when is None or str(when).strip() in ("", "nan", "NaT"):
                 continue
@@ -1416,21 +1494,29 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
     )
     seed_daily = scenario_seed_series(seeds, length)
 
-    case_rows, death_rows = [], []
-    for courses, contacts in iter_runs(directory):
-        courses, contacts = local_cases_only(courses, contacts)
+    def daily(courses: list[dict], contacts: list) -> tuple[np.ndarray, np.ndarray]:
         if not courses:
-            case_rows.append(np.zeros(length))
-            death_rows.append(np.zeros(length))
-            continue
+            return np.zeros(length), np.zeros(length)
         series = transform_course_object_to_population_data(
             np.array(courses, dtype=object),
             np.array(contacts, dtype=object),
             time_limit=length - 1,
             population_size=TAIWAN_POPULATION,
         )
-        case_rows.append(np.asarray(series[4], dtype=float)[:length])
-        death_rows.append(np.asarray(series[10], dtype=float)[:length])
+        return (
+            np.asarray(series[4], dtype=float)[:length],
+            np.asarray(series[10], dtype=float)[:length],
+        )
+
+    case_rows, death_rows, child_case_rows, child_death_rows = [], [], [], []
+    for courses, contacts in iter_runs(directory):
+        courses, contacts = local_cases_only(courses, contacts)
+        cases, deaths = daily(courses, contacts)
+        case_rows.append(cases)
+        death_rows.append(deaths)
+        cases, deaths = daily(*descendants_only(courses, contacts))
+        child_case_rows.append(cases)
+        child_death_rows.append(deaths)
     if not case_rows:
         raise ValueError(f"no simulation runs in {directory}")
     cum_cases = np.cumsum(np.array(case_rows), axis=1)[:, :days]
@@ -1444,42 +1530,77 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
     majors = [start + timedelta(days=28 * k) for k in range(days // 28 + 1)]
     minors = [m + timedelta(days=7 * j) for m in majors[:-1] for j in range(1, 4)]
 
-    fig, ax = plt.subplots(figsize=(9.5, 6))
     dates = np.array(plot_dates)
-    # Same layers, order, markers and legend as the earlier paper's Fig 7.
-    for obs, key, marker, label in (
-        (obs_cum_cases, "cases", "*", "Observed local confirmed cases"),
-        (obs_cum_deaths, "deaths", "X", "Observed local deaths"),
-    ):
-        ax.plot(dates, obs, ":", color=FIG7_COLOURS[key])
-        up = np.concatenate([[obs[0] > 0], np.diff(obs) > 0])
-        ax.plot(dates[up], obs[up], marker, color=FIG7_COLOURS[key], markersize=8, label=label)
-    for sim, key, name in (
-        (cum_cases, "cases", "confirmed cases"),
-        (cum_deaths, "deaths", "deaths"),
-    ):
-        ax.plot(dates, sim.mean(0), color=FIG7_COLOURS[key], label=f"CovSyn local {name}")
-        ax.fill_between(
-            dates,
-            *np.percentile(sim, [2.5, 97.5], axis=0),
-            color=FIG7_COLOURS[key],
-            alpha=0.3,
-            label=f"95% CI for CovSyn {key}",
-        )
-    ax.plot(dates, cum_seeds, "--", color=FIG7_COLOURS["seeds"], label="Source infected cases")
-    ax.set_xticks([mdates.date2num(d) for d in majors])
-    ax.set_xticks([mdates.date2num(d) for d in minors], minor=True)
-    ax.grid(True, which="major", linestyle="dotted", color="gray", alpha=0.7)
-    ax.set_xlim(start - timedelta(days=2), majors[-1] + timedelta(days=2))
-    ax.set_ylabel("Cumulative number of cases")
-    ax.legend(numpoints=1, loc="upper left", fontsize=8)
-    ax.xaxis.set_major_formatter(DateFormatter("%Y-%m-%d"))
-    ax.tick_params(axis="x", rotation=30)
-    plt.setp(ax.get_xticklabels(), ha="right")
-    plt.tight_layout()
+    # Scored on the seeds' descendants only: the runs copy the seeds' recorded courses (B98).
+    child_obs_cases, child_obs_deaths = scenario_observed_series(
+        seeds, sources, death_dates, length, descendants_only=True
+    )
+    child_cases = np.array(child_case_rows)[:, :days]
+    child_deaths = np.array(child_death_rows)[:, :days]
+    wis = {
+        "cases": interval_scores(np.cumsum(child_obs_cases[:days]), np.cumsum(child_cases, 1)),
+        "deaths": interval_scores(np.cumsum(child_obs_deaths[:days]), np.cumsum(child_deaths, 1)),
+    }
+
+    def draw(ax: Any) -> None:
+        # Same layers, order, markers and legend as the earlier paper's Fig 7.
+        for obs, key, marker, label in (
+            (obs_cum_cases, "cases", "*", "Observed local confirmed cases"),
+            (obs_cum_deaths, "deaths", "X", "Observed local deaths"),
+        ):
+            ax.plot(dates, obs, ":", color=FIG7_COLOURS[key])
+            up = np.concatenate([[obs[0] > 0], np.diff(obs) > 0])
+            ax.plot(dates[up], obs[up], marker, color=FIG7_COLOURS[key], markersize=8, label=label)
+        for sim, key, name in (
+            (cum_cases, "cases", "confirmed cases"),
+            (cum_deaths, "deaths", "deaths"),
+        ):
+            ax.plot(dates, sim.mean(0), color=FIG7_COLOURS[key], label=f"CovSyn local {name}")
+            ax.fill_between(
+                dates,
+                *np.percentile(sim, [2.5, 97.5], axis=0),
+                color=FIG7_COLOURS[key],
+                alpha=0.3,
+                label=f"95% CI for CovSyn {key}",
+            )
+        ax.plot(dates, cum_seeds, "--", color=FIG7_COLOURS["seeds"], label="Source infected cases")
+        ax.set_xticks([mdates.date2num(d) for d in majors])
+        ax.set_xticks([mdates.date2num(d) for d in minors], minor=True)
+        ax.grid(True, which="major", linestyle="dotted", color="gray", alpha=0.7)
+        ax.set_xlim(start - timedelta(days=2), majors[-1] + timedelta(days=2))
+        ax.set_ylabel("Cumulative number of cases")
+        ax.legend(numpoints=1, loc="upper left", fontsize=8)
+
     name = f"fig7_first_wave_{seed_csv.stem}"
-    fig.savefig(out_dir / f"{name}.png", dpi=200, bbox_inches="tight")
-    plt.close(fig)
+    for file_name, with_wis in ((f"{name}.png", False), (f"{name}_wis.png", True)):
+        if with_wis:
+            fig, (ax, ax_w) = plt.subplots(
+                2, 1, figsize=(9.5, 8), sharex=True, gridspec_kw={"height_ratios": [3, 1]}
+            )
+        else:
+            fig, ax = plt.subplots(figsize=(9.5, 6))
+        draw(ax)
+        bottom = ax
+        if with_wis:
+            ax_w.plot(dates, wis["cases"], color=FIG7_COLOURS["cases"], label="Confirmed cases")
+            ax_w.plot(dates, wis["deaths"], color=FIG7_COLOURS["deaths"], label="Deaths")
+            ax_w.set_ylabel("WIS")
+            ax_w.grid(True, which="major", linestyle="dotted", color="gray", alpha=0.7)
+            ax_w.legend(fontsize=8)
+            bottom = ax_w
+        bottom.set_xticks([mdates.date2num(d) for d in majors])
+        bottom.set_xticks([mdates.date2num(d) for d in minors], minor=True)
+        bottom.set_xlim(start - timedelta(days=2), majors[-1] + timedelta(days=2))
+        bottom.xaxis.set_major_formatter(DateFormatter("%Y-%m-%d"))
+        bottom.tick_params(axis="x", rotation=30)
+        plt.setp(bottom.get_xticklabels(), ha="right")
+        plt.tight_layout()
+        fig.savefig(out_dir / file_name, dpi=200, bbox_inches="tight")
+        plt.close(fig)
+    _write_csv(
+        out_dir / f"{name}_goodness_of_fit.csv",
+        fit_rows(child_obs_cases[:days], child_obs_deaths[:days], child_cases, child_deaths),
+    )
 
     final = cum_cases[:, -1]
     percentile = reference_percentile(final, int(obs_cum_cases[-1]))
@@ -1494,6 +1615,13 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
         "observed_percentile": None if percentile is None else round(percentile, 1),
         "observed_deaths": int(obs_cum_deaths[-1]),
         "covsyn_deaths_mean": round(float(cum_deaths[:, -1].mean()), 2),
+        "descendant_cases_observed": int(child_obs_cases[:days].sum()),
+        "descendant_cases_mean": round(float(child_cases.sum(1).mean()), 2),
+        "descendant_deaths_observed": int(child_obs_deaths[:days].sum()),
+        "descendant_deaths_mean": round(float(child_deaths.sum(1).mean()), 2),
+        "descendant_runs_without_deaths": round(float(np.mean(child_deaths.sum(1) == 0)), 4),
+        "wis_cases_mean": round(float(np.mean(wis["cases"])), 3),
+        "wis_deaths_mean": round(float(np.mean(wis["deaths"])), 3),
     }
     _write_csv(out_dir / f"{name}.csv", [row])
     print(row)

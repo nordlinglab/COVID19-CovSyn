@@ -53,15 +53,19 @@ def _optimizer_run(directory, rotated: bool) -> None:
     rng = np.random.default_rng(0)
     pop, dim = 5, 3
     np.savetxt(directory / "bound.txt", np.array([np.zeros(dim), np.ones(dim)]))
-    np.savetxt(directory / "firefly_result_first_initial_guess.txt",
-               np.column_stack([rng.random((pop, dim)), rng.random(pop) + 2]))
+    np.savetxt(
+        directory / "firefly_result_first_initial_guess.txt",
+        np.column_stack([rng.random((pop, dim)), rng.random(pop) + 2]),
+    )
     final = np.column_stack([rng.random((pop, dim)), rng.random(pop) + 1])
     np.savetxt(directory / "firefly_result.txt", final)
     iteration = np.full(pop, 500.0) if rotated else rng.integers(100, 500, pop).astype(float)
     best = final if rotated else np.column_stack([rng.random((pop, dim)), rng.random(pop) + 1])
     np.savetxt(directory / "firefly_best.txt", np.column_stack([iteration, best]))
-    np.savetxt(directory / "firefly_worst.txt",
-               np.column_stack([np.full(pop, 50.0), rng.random((pop, dim)), rng.random(pop) + 3]))
+    np.savetxt(
+        directory / "firefly_worst.txt",
+        np.column_stack([np.full(pop, 50.0), rng.random((pop, dim)), rng.random(pop) + 3]),
+    )
 
 
 def test_a_b81_run_draws_no_separate_best_stage(tmp_path, monkeypatch) -> None:
@@ -142,7 +146,8 @@ def test_cost_parts_are_recomputed_even_when_a_previous_table_exists(tmp_path, s
     rows = wu.evaluate_cost_parts({"Final": np.array([[1.0, 2.0]])}, table, workers=1)
     assert rows[0]["total"] == 3.0
     assert [rows[0][key] for key, _ in wu.COST_PARTS[:-1]] == [
-        3.0 + i for i in range(len(wu.COST_PARTS) - 1)]
+        3.0 + i for i in range(len(wu.COST_PARTS) - 1)
+    ]
     assert "999" not in table.read_text()
 
 
@@ -215,8 +220,12 @@ def test_fig7_counts_only_local_cases_of_a_seeded_run():
     """
     from covsyn.figures.reproduce_wu2025 import local_cases_only
 
-    courses = [{"seed_type": "imported"}, {"seed_type": "local_unknown"}, {"seed_type": None},
-               {"seed_type": "imported"}]
+    courses = [
+        {"seed_type": "imported"},
+        {"seed_type": "local_unknown"},
+        {"seed_type": None},
+        {"seed_type": "imported"},
+    ]
     contacts = ["c0", "c1", "c2", "c3"]
     kept_courses, kept_contacts = local_cases_only(courses, contacts)
     assert [c["seed_type"] for c in kept_courses] == ["local_unknown", None]
@@ -286,11 +295,20 @@ def test_scenario_observed_series_counts_the_linked_cases_from_day_zero():
     """
     import pandas as pd
 
-    seeds = pd.DataFrame({"case_id": [1, 19], "infection_day": [0, 12],
-                          "infection_date": ["2020-01-09", "2020-01-21"]})
-    sources = pd.DataFrame({"id": ["8", "19", "20", "99"],
-                            "infector_id": ["1", "", "19", ""],
-                            "confirmed": ["2020-01-28", "2020-02-03", "2020-02-15", "2020-02-01"]})
+    seeds = pd.DataFrame(
+        {
+            "case_id": [1, 19],
+            "infection_day": [0, 12],
+            "infection_date": ["2020-01-09", "2020-01-21"],
+        }
+    )
+    sources = pd.DataFrame(
+        {
+            "id": ["8", "19", "20", "99"],
+            "infector_id": ["1", "", "19", ""],
+            "confirmed": ["2020-01-28", "2020-02-03", "2020-02-15", "2020-02-01"],
+        }
+    )
     deaths = {19: "2020-02-15"}
     cases, died = wu.scenario_observed_series(seeds, sources, deaths, length=60)
     assert cases.sum() == 3
@@ -306,6 +324,55 @@ def test_scenario_observed_series_of_seeds_without_chains_is_empty():
     sources = pd.DataFrame({"id": ["8"], "infector_id": ["1"], "confirmed": ["2020-01-28"]})
     cases, died = wu.scenario_observed_series(seeds, sources, {}, length=30)
     assert cases.sum() == 0 and died.sum() == 0 and len(cases) == 30
+
+
+def test_scenario_observed_series_of_descendants_leaves_out_the_seeds():
+    """The goodness of fit scores what the model predicts: the seeds' courses are inputs (B98).
+
+    Seed 19 is confirmed and dies on recorded dates, so only its descendant 20 and case 1's
+    descendant 8 remain; the seed's death is not counted.
+    """
+    import pandas as pd
+
+    seeds = pd.DataFrame(
+        {
+            "case_id": [1, 19],
+            "infection_day": [0, 12],
+            "infection_date": ["2020-01-09", "2020-01-21"],
+        }
+    )
+    sources = pd.DataFrame(
+        {
+            "id": ["8", "19", "20", "99"],
+            "infector_id": ["1", "", "19", ""],
+            "confirmed": ["2020-01-28", "2020-02-03", "2020-02-15", "2020-02-01"],
+        }
+    )
+    deaths = {19: "2020-02-15"}
+    cases, died = wu.scenario_observed_series(
+        seeds, sources, deaths, length=60, descendants_only=True
+    )
+    assert cases.sum() == 2
+    assert cases[19] == 1 and cases[37] == 1
+    assert died.sum() == 0
+
+
+def test_descendants_only_drops_every_seed():
+    """A course with any seed type is a seed; only courses without one are descendants."""
+    courses = [
+        {"seed_type": "local_unknown"},
+        {"seed_type": None},
+        {"seed_type": "imported"},
+        {},
+    ]
+    kept, kept_contacts = wu.descendants_only(courses, ["a", "b", "c", "d"])
+    assert kept == [{"seed_type": None}, {}]
+    assert kept_contacts == ["b", "d"]
+
+
+def test_descendants_only_of_an_empty_run_is_empty():
+    """A run without cases has no descendants."""
+    assert wu.descendants_only([], []) == ([], [])
 
 
 def test_scenario_seed_series_counts_seeds_on_their_infection_day():
@@ -336,3 +403,55 @@ def test_fig7_colours_follow_the_earlier_paper():
     """Blue cases, red deaths and an orange line for the seeds, as in Wu & Nordling (2025)."""
     expected = {"cases": wu.PALETTE[0], "deaths": wu.PALETTE[3], "seeds": wu.PALETTE[1]}
     assert wu.FIG7_COLOURS == expected
+
+
+def test_fit_rows_give_one_row_per_smoothing_and_series():
+    """Daily, 7-day and 31-day rows for confirmed cases and deaths, as in Table 3."""
+    obs = np.array([0, 1, 0, 2, 0, 0, 1, 0, 0, 0], dtype=float)
+    sims = np.vstack([obs, obs])
+    rows = wu.fit_rows(obs, obs, sims, sims)
+    assert [r[""] for r in rows] == [
+        "daily Confirmed",
+        "daily Deaths",
+        "weekly Confirmed",
+        "weekly Deaths",
+        "monthly Confirmed",
+        "monthly Deaths",
+    ]
+    assert rows[0]["RMSE"] == 0 and rows[0]["R2"] == 1 and rows[0]["RMSE lb"] == 0
+
+
+def test_fit_rows_average_the_runs_and_give_their_95_percent_range():
+    """Each metric is the mean over the runs, with the 2.5th and 97.5th percentiles."""
+    obs = np.array([1, 1, 1, 1], dtype=float)
+    sims = np.vstack([obs + 1, obs + 3])  # RMSE 1 and 3
+    row = wu.fit_rows(obs, obs, sims, sims)[0]
+    assert row["RMSE"] == 2.0
+    assert row["RMSE lb"] == 1.05 and row["RMSE ub"] == 2.95
+
+
+def test_fit_rows_refuse_runs_of_another_length():
+    """Observed and simulated series must cover the same days."""
+    obs = np.zeros(5)
+    with pytest.raises(ValueError, match="days"):
+        wu.fit_rows(obs, obs, np.zeros((2, 4)), np.zeros((2, 5)))
+
+
+def test_fit_rows_refuse_no_runs():
+    """Without runs there is nothing to average."""
+    obs = np.zeros(5)
+    with pytest.raises(ValueError, match="runs"):
+        wu.fit_rows(obs, obs, np.zeros((0, 5)), np.zeros((0, 5)))
+
+
+def test_mean_wis_is_zero_inside_a_zero_width_interval_at_the_observation():
+    """The interval score of a point forecast equal to the observation is 0."""
+    obs = np.array([0.0, 1.0, 3.0])
+    assert wu.mean_wis(obs, np.vstack([obs, obs, obs])) == 0.0
+
+
+def test_mean_wis_grows_with_the_miss():
+    """A forecast further from the observation scores worse (higher)."""
+    obs = np.zeros(3)
+    near, far = np.full((3, 3), 1.0), np.full((3, 3), 5.0)
+    assert wu.mean_wis(obs, far) > wu.mean_wis(obs, near) > 0
