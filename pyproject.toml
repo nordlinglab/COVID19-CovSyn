@@ -48,6 +48,7 @@ covsyn-task10-summary = "covsyn.calibration.task10_summary:main"
 covsyn-closure-refit = "covsyn.calibration.closure_refit:main"
 covsyn-sensitivity = "covsyn.validation.sensitivity:main"
 covsyn-parameter-table = "covsyn.validation.parameter_table:main"
+covsyn-contact-days = "covsyn.figures.contact_days:main"
 covsyn-health-care-refit = "covsyn.calibration.health_care_refit:main"
 
 [build-system]
