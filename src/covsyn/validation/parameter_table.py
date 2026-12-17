@@ -86,6 +86,8 @@ def _contact_parameters() -> list[Parameter]:
         )
         for j, (sym, text) in enumerate(items):
             symbol = f"${sym}_{{{key}}}$" if sym != "t_{S}" else f"$t_{{S,{key}}}$"
+            if sym == "s":  # the methods write the community shift as plain s (Eq community)
+                symbol = "$s$"
             out.append(Parameter(7 * s + j, "contact", symbol, text))
     return out
 

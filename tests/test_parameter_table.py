@@ -175,3 +175,10 @@ def test_the_isolation_delay_is_described_as_symptom_driven_isolation():
     for index in (43, 44, 45):
         assert described[index].startswith("onset to symptom-driven isolation")
         assert "confirmation" not in described[index]
+
+
+def test_the_community_shift_has_the_symbol_of_the_methods():
+    """P[28] is the shift s of the community power law, written s in Eq (community)."""
+    by_index = {p.index: p for p in pt.PARAMETERS}
+    assert by_index[28].symbol == "$s$"
+    assert by_index[27].symbol == "$w_{C}$"
