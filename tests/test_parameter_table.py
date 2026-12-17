@@ -167,3 +167,11 @@ def test_negative_bounds_read_to_in_the_table():
     text = pt.to_latex(pt.table_rows(v, [v], lower, upper, np.vstack([v, v])))
     line = next(x for x in text.splitlines() if x.startswith("51 &"))
     assert line.endswith(r"$-$0.526 to $-3.10\times10^{-28}$ \\")
+
+
+def test_the_isolation_delay_is_described_as_symptom_driven_isolation():
+    """P[43-45] are symptom_to_isolation_gamma: a candidate isolation day, not confirmation."""
+    described = {p.index: p.description for p in pt.PARAMETERS}
+    for index in (43, 44, 45):
+        assert described[index].startswith("onset to symptom-driven isolation")
+        assert "confirmation" not in described[index]
