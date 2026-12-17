@@ -61,6 +61,9 @@ import seaborn  # noqa: E402
 
 PALETTE = seaborn.color_palette()
 # Fig 7 of Wu & Nordling (2025): blue cases, red deaths, an orange dashed line for the seeds.
+# The scenario figure scores one central 95% interval with no median term (interval_scores),
+# so its panel names the interval score, not the multi-interval weighted interval score.
+SCENARIO_SCORE_LABEL = "Interval score"
 FIG7_COLOURS = {"cases": PALETTE[0], "deaths": PALETTE[3], "seeds": PALETTE[1]}
 STYLE = Path("rw_visualization.mplstyle")
 SYNTHETIC_DATA_NOTEBOOK = Path("plot_result/plot_synthetic_data.ipynb")
@@ -1596,7 +1599,7 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
         if with_wis:
             ax_w.plot(dates, wis["cases"], color=FIG7_COLOURS["cases"], label="Confirmed cases")
             ax_w.plot(dates, wis["deaths"], color=FIG7_COLOURS["deaths"], label="Deaths")
-            ax_w.set_ylabel("WIS")
+            ax_w.set_ylabel(SCENARIO_SCORE_LABEL)
             ax_w.grid(True, which="major", linestyle="dotted", color="gray", alpha=0.7)
             ax_w.legend(fontsize=8)
             bottom = ax_w

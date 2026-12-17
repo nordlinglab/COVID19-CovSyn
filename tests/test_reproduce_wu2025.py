@@ -501,3 +501,8 @@ def test_mean_wis_grows_with_the_miss():
     obs = np.zeros(3)
     near, far = np.full((3, 3), 1.0), np.full((3, 3), 5.0)
     assert wu.mean_wis(obs, far) > wu.mean_wis(obs, near) > 0
+
+
+def test_the_scenario_score_panel_names_the_single_interval_score():
+    """One 95% interval and no median term: an interval score, not a (multi-interval) WIS."""
+    assert wu.SCENARIO_SCORE_LABEL == "Interval score"
