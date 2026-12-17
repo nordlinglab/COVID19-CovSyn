@@ -506,3 +506,10 @@ def test_mean_wis_grows_with_the_miss():
 def test_the_scenario_score_panel_names_the_single_interval_score():
     """One 95% interval and no median term: an interval score, not a (multi-interval) WIS."""
     assert wu.SCENARIO_SCORE_LABEL == "Interval score"
+
+
+def test_the_daily_score_is_the_interval_score_itself():
+    """One interval: the weight alpha/2 cancels, so the value is width + 40 x miss, unscaled."""
+    runs = np.vstack([np.zeros(1)] * 500 + [np.full(1, 10.0)] * 500)  # 2.5% at 0, 97.5% at 10
+    score = wu.interval_scores(np.array([110.0]), runs)
+    assert score[0] == pytest.approx(10 + 40 * 100)
