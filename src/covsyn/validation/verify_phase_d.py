@@ -71,6 +71,31 @@ DEFAULT_AGE_RR_FILE = Path('validation_reference/age_rr.json')
 LATE_SHARE_TARGET = tuple(100 * b for b in OUTCOME_TARGETS['medical_late_share'][:2])
 
 
+def exact_binomial_interval(count: int, total: int) -> tuple[float, float]:
+    """Clopper-Pearson 95% interval of count / total, in percent."""
+    if total <= 0 or not 0 <= count <= total:
+        raise ValueError(f'no proportion for {count} of {total}')
+    from scipy.stats import beta
+    lo = 0.0 if count == 0 else beta.ppf(0.025, count, total - count + 1)
+    hi = 1.0 if count == total else beta.ppf(0.975, count + 1, total - count)
+    return 100 * float(lo), 100 * float(hi)
+
+
+# 2026-12-20 (user's decision): the severity targets are the exact 95% intervals of the Taiwan
+# shares (B61 definitions: an ICU case without an onset date counts as symptomatic). They were
+# 9-17%, 7-19% and 0.7-2%, widths with no recorded derivation.
+SEVERITY_TARGETS = {
+    'symptomatic to ICU': exact_binomial_interval(58, 460),
+    'ICU to death': exact_binomial_interval(7, 58),
+    'case fatality': exact_binomial_interval(7, 578),
+}
+# 2026-12-20 (user's decision): the 95% normal interval of the mean age of the 577 first-wave
+# cases with an age in validation_reference/taiwan_case_timeline.csv (mean 37.06); it was 33-42
+# years, a width with no recorded derivation. Simulated ages are whole years, so a band such as
+# '0 to 9' counts as its whole-year mean, 4.5: the file's midpoints (lower bound + 5) less 0.5.
+MEAN_CASE_AGE_TARGET = (35.75, 38.38)
+
+
 def age_rr_file() -> Path:
     """The B14 measurement to score: AGE_RR_FILE, or the default when it is unset or empty."""
     return Path(os.environ.get('AGE_RR_FILE') or DEFAULT_AGE_RR_FILE)
@@ -698,12 +723,15 @@ def compute_checks(runs: list, first_runs: list, permutations: bool = True) -> l
     check('B33', 'asymptomatic share', 100 * np.mean(~symptomatic), (20.0, 28.0), '%',
           note='B61: Taiwan 20.4% (no onset date and no ICU, 118/578); 23.5% if every case '
                'without an onset date counts (136/578)')
-    check('B33', 'symptomatic to ICU', 100 * icu.sum() / max(symptomatic.sum(), 1), (9.0, 17.0), '%',
+    check('B33', 'symptomatic to ICU', 100 * icu.sum() / max(symptomatic.sum(), 1),
+          SEVERITY_TARGETS['symptomatic to ICU'], '%',
           note='B61: Taiwan 12.6% (58/460, an ICU case without an onset date counts as '
                'symptomatic); the cascade then reproduces the observed CFR exactly')
-    check('B33', 'ICU to death', 100 * dead.sum() / max(icu.sum(), 1), (7.0, 19.0), '%',
+    check('B33', 'ICU to death', 100 * dead.sum() / max(icu.sum(), 1),
+          SEVERITY_TARGETS['ICU to death'], '%',
           note='Taiwan 12.1% (7/58)')
-    check('B33', 'case fatality', 100 * dead.mean(), (0.7, 2.0), '%', note='Taiwan 1.21% (7/578)')
+    check('B33', 'case fatality', 100 * dead.mean(), SEVERITY_TARGETS['case fatality'], '%',
+          note='Taiwan 1.21% (7/578)')
     band = np.digitize(ages, [20, 40, 60])
     icu_by_band = []
     for b, label in enumerate(['0-19', '20-39', '40-59', '60+']):
@@ -841,8 +869,8 @@ def compute_checks(runs: list, first_runs: list, permutations: bool = True) -> l
         check('B36', 'first wave deaths per simulation', deaths.mean(), None,
               note='observed 3 local deaths')
         first_ages = np.array([d['age'] for r in first_runs for d in r['demo']], dtype=float)
-        check('B34', 'Taiwan scenario mean case age', np.nanmean(first_ages), (33.0, 42.0),
-              note='observed tracing mean 37.1')
+        check('B34', 'Taiwan scenario mean case age', np.nanmean(first_ages), MEAN_CASE_AGE_TARGET,
+              note='Taiwan first-wave cases, whole-year band means: mean 37.06 (n=577)')
 
     return [dict(r) for r in results]
 
