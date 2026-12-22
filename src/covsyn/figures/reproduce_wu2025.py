@@ -633,17 +633,22 @@ def fig4(run_dir: Path, out_dir: Path, evaluate: bool = True) -> None:
     ax.set_xlabel("Distance from the best firefly")
     ax.set_ylabel("Cost")
     ax.set_yscale("log")
-    ax.legend(loc="upper left", fontsize=8, numpoints=1)
+    # The trajectories rise from the lower left to the upper right, so the upper left is empty
+    # for the inset and the lower right for the legend; an inset on the upper right covered
+    # the worst fireflies (professor, 2026-12-21).
+    ax.legend(loc="lower right", fontsize=10, numpoints=1)
     zoom_x = (distance["Final"].min(), distance["Final"].max())
     zoom_y = (min(cost[s].min() for s in ("Final", "Best") if s in cost), cost["Final"].max())
     pad_x, pad_y = 0.05 * (zoom_x[1] - zoom_x[0]) + 1e-3, 0.05 * (zoom_y[1] - zoom_y[0]) + 1e-3
-    inset = ax.inset_axes((0.55, 0.55, 0.42, 0.4))
+    inset = ax.inset_axes((0.13, 0.55, 0.36, 0.41))
     trajectories(inset)
     inset.set_xlim(zoom_x[0] - pad_x, zoom_x[1] + pad_x)
     inset.set_ylim(zoom_y[0] - pad_y, zoom_y[1] + pad_y)
     for spine in inset.spines.values():
         spine.set_color("red")
-    inset.tick_params(colors="red", labelsize=7)
+    inset.tick_params(colors="red", labelsize=16)
+    inset.xaxis.set_major_locator(plt.MaxNLocator(3))
+    inset.yaxis.set_major_locator(plt.MaxNLocator(4))
     ax.indicate_inset_zoom(inset, edgecolor="red")
 
     ax = fig.add_subplot(grid[0, 1])
