@@ -1,7 +1,7 @@
 id,source_class,infector_id,infector_way_of_discover,onset,confirmed,age,gender,nationality,way_of_discover,region,figshare_source_infected_case,evidence,press_release
 8,imported_link,5,hospital notification,2020-01-26,2020-01-28,50 to 59,Male,Native,contact tracing and testing,中部,ID 5,為先前確診第5例境外移入個案之同住家人,https://www.cdc.gov.tw/Bulletin/Detail/d-4jLlO03OdgqAUjm8PFzA?typeid=439
 9,imported_link,10,x,2020-01-27,2020-01-30,40 to 49,Female,Native,contact tracing and testing,,ID 10,案夫在武漢工作，於1月12日返台後出現咳嗽,https://www.cdc.gov.tw/Bulletin/Detail/d-4jLlO03OdgqAUjm8PFzA?typeid=438
-19,unknown,,,2020-01-27,2020-02-03,60 to 69,Male,Native (Middle Taiwan),x,中部,,無出國旅遊史，亦非確診病例之已知密切接觸者（中部家庭群聚指標個案）,https://www.cdc.gov.tw/Bulletin/Detail/d-4jLlO03OdgqAUjm8PFzA?typeid=428
+19,unknown,,,2020-01-27,2020-02-15,60 to 69,Male,Native (Middle Taiwan),x,中部,,無出國旅遊史，亦非確診病例之已知密切接觸者（中部家庭群聚指標個案）,https://www.cdc.gov.tw/Bulletin/Detail/d-4jLlO03OdgqAUjm8PFzA?typeid=428
 20,local_link,19,x,,2020-02-15,50 to 59,Male,Native,contact tracing and testing,,,第1例個案(案19)之密切接觸者…1名陽性（案20）,https://www.cdc.gov.tw/Bulletin/Detail/d-4jLlO03OdgqAUjm8PFzA?typeid=427
 21,local_link,19,x,2020-02-06,2020-02-17,80 to 89,Female,Native (Middle Taiwan),hospital notification,,,案19之同住家人均確診(案20、21)（見案22）,https://www.cdc.gov.tw/Bulletin/Detail/d-4jLlO03OdgqAUjm8PFzA?typeid=426
 22,local_link,19,x,2020-01-28,2020-02-17,30 to 39,Male,Native (Middle Taiwan),hospital notification,,,過年期間家族聚會時遭到指標個案傳染,https://www.cdc.gov.tw/Bulletin/Detail/d-4jLlO03OdgqAUjm8PFzA?typeid=425
