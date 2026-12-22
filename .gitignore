@@ -204,6 +204,12 @@ tools/
 !/results/models/phaseD_run18/
 !/results/models/phaseD_run19/
 !/results/models/legacy_gamma0131_g200/
+# The five Task 10+F1 results of the thesis and preprint; run 1 is the main result.
+!/results/models/task10_f1_run1/
+!/results/models/task10_f1_run2/
+!/results/models/task10_f1_run3/
+!/results/models/task10_f1_run4/
+!/results/models/task10_f1_run5/
 !/results/tables/
 /results/tables/*
 !/results/tables/phaseD_run10/
