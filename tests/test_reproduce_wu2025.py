@@ -518,3 +518,30 @@ def test_the_daily_score_is_the_interval_score_itself():
 def test_the_seed_line_is_labelled_as_the_initial_infections():
     """The dashed line counts the seeds' infections, not cases, so its label says seeds."""
     assert wu.SEED_LEGEND_LABEL == "Initial infections (seeds)"
+
+
+def test_save_figure_writes_a_vector_pdf_beside_the_png(tmp_path):
+    """Papers include the PDF; the PNG stays for quick viewing."""
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1])
+    wu.save_figure(fig, tmp_path / "x.png")
+    plt.close(fig)
+    assert (tmp_path / "x.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (tmp_path / "x.pdf").read_bytes()[:5] == b"%PDF-"
+
+
+def test_save_figure_refuses_a_name_that_is_not_png(tmp_path):
+    """The PDF name is derived from the PNG name, so any other suffix is a caller error."""
+    import matplotlib.pyplot as plt
+
+    fig, _ = plt.subplots()
+    with pytest.raises(ValueError):
+        wu.save_figure(fig, tmp_path / "x.pdf")
+    plt.close(fig)
+
+
+def test_fig4_clears_an_earlier_run_s_pdf_too():
+    """fig4 deletes every file in FIG4_OUTPUTS first, so the PDF must be listed."""
+    assert wu.FIG4_OUTPUTS["figure_pdf"] == "wu2025_fig4_firefly_convergence.pdf"

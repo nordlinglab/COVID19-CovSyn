@@ -136,6 +136,26 @@ def iter_runs(directory: Path, with_digraph: bool = False) -> Iterator[tuple]:
             yield courses, contacts
 
 
+def save_figure(fig: Any, png_path: Path) -> None:
+    """Save a figure as PNG and, beside it with the same stem, as vector PDF.
+
+    The thesis and the preprint include the PDF, which stays sharp at any zoom; the PNG is for
+    quick viewing.
+
+    Args:
+        fig: The matplotlib figure.
+        png_path: Path of the PNG file; the PDF gets the same path with suffix .pdf.
+
+    Raises:
+        ValueError: If png_path does not end in .png.
+    """
+    png_path = Path(png_path)
+    if png_path.suffix != ".png":
+        raise ValueError(f"expected a .png path, got {png_path}")
+    fig.savefig(png_path, dpi=200, bbox_inches="tight")
+    fig.savefig(png_path.with_suffix(".pdf"), bbox_inches="tight")
+
+
 def _write_csv(path: Path, rows: list[dict]) -> None:
     with open(path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -369,9 +389,7 @@ def fig3(directory: Path, out_dir: Path) -> None:
     print(f"{runs} first-outbreak runs, {len(data['latent']):,} cases")
     plt.tight_layout()
     plt.subplots_adjust(hspace=0.3)
-    fig.savefig(
-        out_dir / "wu2025_fig3_epidemiological_statistics.png", dpi=200, bbox_inches="tight"
-    )
+    save_figure(fig, out_dir / "wu2025_fig3_epidemiological_statistics.png")
     plt.close(fig)
 
     rows: list[dict[str, Any]] = []
@@ -523,6 +541,7 @@ def best_repeats_final(best: np.ndarray, final: np.ndarray) -> bool:
 
 FIG4_OUTPUTS = {
     "figure": "wu2025_fig4_firefly_convergence.png",
+    "figure_pdf": "wu2025_fig4_firefly_convergence.pdf",
     "cost_parts": "wu2025_fig4_cost_parts.csv",
     "reproducibility": "wu2025_fig4_reproducibility.csv",
 }
@@ -700,7 +719,7 @@ def fig4(run_dir: Path, out_dir: Path, evaluate: bool = True) -> None:
                 f"{r['max_abs_difference_from_stored_cost']:.3g}"
             )
     plt.tight_layout()
-    fig.savefig(out_dir / FIG4_OUTPUTS["figure"], dpi=200, bbox_inches="tight")
+    save_figure(fig, out_dir / FIG4_OUTPUTS["figure"])
     plt.close(fig)
     print(
         f"best firefly {best_index}, cost {best[best_index, -1]:.4f}; final cost range "
@@ -868,7 +887,7 @@ def fig5(directory: Path, out_dir: Path, bootstrap: int = 1000, seed: int = 0) -
         ax.set_ylabel("Proportion of cases" if p % 3 == 0 else "")
         ax.legend(fontsize=12)
     plt.tight_layout()
-    fig.savefig(out_dir / "wu2025_fig5_state_transitions.png", dpi=200, bbox_inches="tight")
+    save_figure(fig, out_dir / "wu2025_fig5_state_transitions.png")
     plt.close(fig)
     _write_csv(out_dir / "wu2025_fig5_state_transitions.csv", rows)
     for r in rows:
@@ -1051,7 +1070,7 @@ def fig6(directory: Path, out_dir: Path) -> None:
     print(f"{runs} Monte Carlo runs of 100 index cases, scaled to 91 symptomatic")
     plt.tight_layout()
     plt.subplots_adjust(hspace=0.3)
-    fig.savefig(out_dir / "wu2025_fig6_cheng2020.png", dpi=200, bbox_inches="tight")
+    save_figure(fig, out_dir / "wu2025_fig6_cheng2020.png")
     plt.close(fig)
     _write_csv(out_dir / "wu2025_fig6_cheng2020.csv", rows)
     for layer in layers:
@@ -1398,7 +1417,7 @@ def fig7(directory: Path, out_dir: Path) -> None:
         bottom.tick_params(axis="x", rotation=30)
         plt.setp(bottom.get_xticklabels(), ha="right")
         plt.tight_layout()
-        fig.savefig(out_dir / name, dpi=200, bbox_inches="tight")
+        save_figure(fig, out_dir / name)
         plt.close(fig)
 
     print(
@@ -1618,7 +1637,7 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
         bottom.tick_params(axis="x", rotation=30)
         plt.setp(bottom.get_xticklabels(), ha="right")
         plt.tight_layout()
-        fig.savefig(out_dir / file_name, dpi=200, bbox_inches="tight")
+        save_figure(fig, out_dir / file_name)
         plt.close(fig)
     _write_csv(
         out_dir / f"{name}_goodness_of_fit.csv",

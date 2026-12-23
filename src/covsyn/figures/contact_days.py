@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from covsyn.calibration.cheng_recording import MATRIX
-from covsyn.figures.reproduce_wu2025 import _style, _write_csv, iter_runs
+from covsyn.figures.reproduce_wu2025 import _style, _write_csv, iter_runs, save_figure
 
 LAYERS = ("household", "school", "workplace", "health_care", "municipality")
 LABELS = {
@@ -200,7 +200,7 @@ def figure(directory: Path, out_dir: Path, window: np.ndarray = WINDOW) -> None:
     axes[-1].set_xlabel("Days from onset")
     axes[-1].set_xlim(window[0] - 1, window[-1] + 1)
     plt.tight_layout()
-    fig.savefig(out_dir / "contact_days_by_setting.png", dpi=200, bbox_inches="tight")
+    save_figure(fig, out_dir / "contact_days_by_setting.png")
     plt.close(fig)
     _write_csv(out_dir / "contact_days_by_setting.csv", rows)
     print(f"{runs} runs, {cases} cases")
