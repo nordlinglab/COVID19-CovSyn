@@ -513,3 +513,8 @@ def test_the_daily_score_is_the_interval_score_itself():
     runs = np.vstack([np.zeros(1)] * 500 + [np.full(1, 10.0)] * 500)  # 2.5% at 0, 97.5% at 10
     score = wu.interval_scores(np.array([110.0]), runs)
     assert score[0] == pytest.approx(10 + 40 * 100)
+
+
+def test_the_seed_line_is_labelled_as_the_initial_infections():
+    """The dashed line counts the seeds' infections, not cases, so its label says seeds."""
+    assert wu.SEED_LEGEND_LABEL == "Initial infections (seeds)"

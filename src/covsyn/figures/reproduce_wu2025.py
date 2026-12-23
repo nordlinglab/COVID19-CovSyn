@@ -64,6 +64,9 @@ PALETTE = seaborn.color_palette()
 # The scenario figure scores one central 95% interval with no median term (interval_scores),
 # so its panel names the interval score, not the multi-interval weighted interval score.
 SCENARIO_SCORE_LABEL = "Interval score"
+# The dashed line of fig7_scenario counts the seeds' infections; "Source infected cases" was
+# read as a count of cases (supervisor, 2026-12-21).
+SEED_LEGEND_LABEL = "Initial infections (seeds)"
 FIG7_COLOURS = {"cases": PALETTE[0], "deaths": PALETTE[3], "seeds": PALETTE[1]}
 STYLE = Path("rw_visualization.mplstyle")
 SYNTHETIC_DATA_NOTEBOOK = Path("plot_result/plot_synthetic_data.ipynb")
@@ -1583,7 +1586,7 @@ def fig7_scenario(directory: Path, seed_csv: Path, out_dir: Path, days: int = 28
                 alpha=0.3,
                 label=f"95% CI for CovSyn {key}",
             )
-        ax.plot(dates, cum_seeds, "--", color=FIG7_COLOURS["seeds"], label="Source infected cases")
+        ax.plot(dates, cum_seeds, "--", color=FIG7_COLOURS["seeds"], label=SEED_LEGEND_LABEL)
         ax.set_xticks([mdates.date2num(d) for d in majors])
         ax.set_xticks([mdates.date2num(d) for d in minors], minor=True)
         ax.grid(True, which="major", linestyle="dotted", color="gray", alpha=0.7)
